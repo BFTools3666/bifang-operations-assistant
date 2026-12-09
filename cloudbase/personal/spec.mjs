@@ -353,7 +353,7 @@ const FUNCTION_FILES = {
     "public/styles.css",
   ],
 };
-export async function sourceBundle(dir, labels, root = ROOT) {
+async function sourceEntries(dir, labels, root) {
   const files =
     FUNCTION_FILES[
       dir.replace(/^\.\//, "").replace("cloudbase/functions/", "")
@@ -370,8 +370,49 @@ export async function sourceBundle(dir, labels, root = ROOT) {
       body = Buffer.from(JSON.stringify(labels));
     entries.push({ name: relative, body });
   }
-  const zip = createSourceZip(entries);
-  check(zip.length < 1500000, "SOURCE_TOO_LARGE");
+  return entries;
+}
+export async function sourceBundle(dir, labels, root = ROOT) {
+  return createSourceZip(await sourceEntries(dir, labels, root));
+}
+
+export const COUNTER_VERSION_PATH = "/apps/tauri-counter/version/v1";
+export async function counterVersionBundle() {
+  const files = await sourceEntries(
+    "./cloudbase/functions/application-version-api",
+    {},
+    ROOT,
+  );
+  const handler = files.find((f) => f.name === "src/handler.js");
+  const text = handler.body.toString("utf8");
+  const old = 'const DEFAULT_BASE_PATH = "/tools/version-control/v1";';
+  check(text.split(old).length === 2, "COUNTER_HANDLER_CHANGED");
+  handler.body = Buffer.from(
+    text.replace(
+      old,
+      "const DEFAULT_BASE_PATH = " + JSON.stringify(COUNTER_VERSION_PATH) + ";",
+    ),
+  );
+  return createSourceZip(files);
+}
+export async function counterDashboardBundle() {
+  const files = await sourceEntries(
+    "./cloudbase/functions/operations-dashboard",
+    { "tauri-counter": "小计数器" },
+    ROOT,
+  );
+  const relay = files.find((f) => f.name === "src/release-service.js");
+  const text = relay.body.toString("utf8");
+  const old = '"/v1/functions/application-version-api"';
+  check(text.split(old).length === 2, "COUNTER_DASHBOARD_RELAY_CHANGED");
+  relay.body = Buffer.from(
+    text.replace(old, '"/v1/functions/tauri-counter-version-api"'),
+  );
+  const zip = createSourceZip(files);
+  check(
+    !zip.includes(Buffer.from("/v1/functions/application-version-api")),
+    "COUNTER_DASHBOARD_RELAY_CHANGED",
+  );
   return zip;
 }
 export async function buildSpec(

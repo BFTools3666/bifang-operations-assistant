@@ -12,7 +12,11 @@ import {
 import { ROOT, hash } from "./spec.mjs";
 import { safeFailure } from "./cli.mjs";
 import { parseArgs } from "node:util";
-import { loadResources, projectVersion } from "./onboarding-evidence.mjs";
+import {
+  loadResources,
+  previewResources,
+  projectVersion,
+} from "./onboarding-evidence.mjs";
 
 const require = createRequire(import.meta.url);
 const {
@@ -63,7 +67,7 @@ function urlAt(value, path) {
 }
 
 // Fixed field paths only: malformed input is never reflected into diagnostic output.
-export function validateConfirmation(input) {
+export function validateConfirmation(input, resources) {
   const missing = [];
   const need = (condition, field) => {
     if (!condition) missing.push(field);
@@ -106,6 +110,28 @@ export function validateConfirmation(input) {
     input.targets.length > 12
   )
     return [...missing, "targets"];
+  if (resources?.updatePath) {
+    need(
+      input.app.app_id === resources.app.app_id &&
+        input.app.display_name === resources.app.display_name,
+      "app",
+    );
+    need(
+      input.services.update === resources.services.update &&
+        input.services.telemetry === resources.services.telemetry,
+      "services",
+    );
+    const [stream] = resources.app.release_streams;
+    const target = input.targets[0];
+    need(
+      input.targets.length === 1 &&
+        target?.platform === stream.platform &&
+        target.arch === stream.architecture &&
+        target.channel === stream.channel &&
+        (!input.services.update || target.update_code === stream.code),
+      "targets",
+    );
+  }
   const seen = new Set(),
     codes = new Set();
   input.targets.forEach((t, i) => {
@@ -174,11 +200,15 @@ export function validateConfirmation(input) {
         "update.protocol",
       );
       need(
-        urlAt(input.update.base_url, "/tools/version-control/v1"),
+        resources?.updatePath
+          ? input.update.base_url === resources.origin + resources.updatePath
+          : urlAt(input.update.base_url, "/tools/version-control/v1"),
         "update.base_url",
       );
       need(
-        typeof input.update.credentials_file === "string" &&
+        (!resources?.updatePath ||
+          input.update.credentials_file === resources.credentialsFile) &&
+          typeof input.update.credentials_file === "string" &&
           Array.isArray(input.update.credentials) &&
           ((input.update.credentials_file.length > 0 &&
             input.update.credentials.length === 0) ||
@@ -197,7 +227,10 @@ export function validateConfirmation(input) {
         "telemetry.protocol",
       );
       need(
-        urlAt(input.telemetry.url, "/apps/" + input.app.app_id + "/v1/track"),
+        urlAt(input.telemetry.url, "/apps/" + input.app.app_id + "/v1/track") &&
+          (!resources?.updatePath ||
+            input.telemetry.url ===
+              resources.origin + "/apps/" + resources.app.app_id + "/v1/track"),
         "telemetry.url",
       );
     }
@@ -229,8 +262,9 @@ export function prepareConfirmation(
   input,
   credentialRecords = [],
   now = new Date(),
+  resources,
 ) {
-  const missing = validateConfirmation(input);
+  const missing = validateConfirmation(input, resources);
   if (missing.length)
     return { status: "needs-input", ...fieldFeedback(input, missing) };
   const requests = [],
@@ -377,7 +411,7 @@ export async function runConfirmation(argv, { print = console.log } = {}) {
   check(["init", "preview"].includes(mode), "INVALID_COMMAND");
   if (mode === "init") {
     const template = JSON.parse(await readFile(TEMPLATE, "utf8"));
-    let source;
+    let source, resources;
     if (args.length) {
       const { values: v } = parseArgs({
         args,
@@ -410,7 +444,10 @@ export async function runConfirmation(argv, { print = console.log } = {}) {
         services,
         supplement: (v.supplement ?? []).map((s) => resolve(s)),
       };
-      const { origin, app } = await loadResources(source);
+      resources = await loadResources(source);
+      const { origin, app } = resources;
+      if (resources.evidenceBinding)
+        source.counterEvidence = resources.evidenceBinding;
       template.services = services;
       template.app = { app_id: app.app_id, display_name: app.display_name };
       const credentialsFile = join(
@@ -421,7 +458,8 @@ export async function runConfirmation(argv, { print = console.log } = {}) {
         ? (await readPrivate(credentialsFile)).version_credentials
         : [];
       if (services.update) {
-        template.update.base_url = origin + "/tools/version-control/v1";
+        template.update.base_url =
+          origin + (resources.updatePath ?? "/tools/version-control/v1");
         template.update.credentials_file = credentialsFile;
       }
       if (services.telemetry)
@@ -456,7 +494,7 @@ export async function runConfirmation(argv, { print = console.log } = {}) {
         status: "input-created",
         file,
         ...(source
-          ? fieldFeedback(template, validateConfirmation(template))
+          ? fieldFeedback(template, validateConfirmation(template, resources))
           : {}),
         contains_credentials: false,
       }),
@@ -469,7 +507,8 @@ export async function runConfirmation(argv, { print = console.log } = {}) {
   );
   const file = resolve(args[1]),
     input = await readPrivate(file);
-  const fields = validateConfirmation(input);
+  const resources = await previewResources(file);
+  const fields = validateConfirmation(input, resources);
   if (fields.length) {
     print(
       JSON.stringify({
@@ -485,7 +524,7 @@ export async function runConfirmation(argv, { print = console.log } = {}) {
     credentials = input.update.credentials_file
       ? (await readPrivate(input.update.credentials_file)).version_credentials
       : input.update.credentials;
-  const result = prepareConfirmation(input, credentials);
+  const result = prepareConfirmation(input, credentials, undefined, resources);
   if (result.status === "needs-input") {
     print(JSON.stringify(result));
     return;

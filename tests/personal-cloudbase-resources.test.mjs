@@ -33,6 +33,25 @@ import {
 } from "../cloudbase/personal/onboarding-evidence.mjs";
 import { hash, resourceBinding } from "../cloudbase/personal/spec.mjs";
 import { saveInputValues } from "../cloudbase/personal/input-values.mjs";
+import {
+  catalogSql,
+  verifyCatalog,
+  runCounter,
+  validatedConfig,
+  counterMaterials,
+} from "../cloudbase/personal/counter-version.mjs";
+import {
+  runDashboard,
+  dashboardMaterials,
+  dashboardCatalogSql,
+  checkDashboardDependencies,
+  checkDashboardStorage,
+} from "../cloudbase/personal/counter-dashboard.mjs";
+import {
+  counterDashboardBundle,
+  counterVersionBundle,
+} from "../cloudbase/personal/spec.mjs";
+import { writePrivateBytes } from "../cloudbase/personal/private-files.mjs";
 import { PGDOC_PROBE_SQL } from "../cloudbase/personal/postgresql.mjs";
 import { captureShared, variables } from "../cloudbase/personal/shared.mjs";
 import { createRequire } from "node:module";
@@ -277,6 +296,443 @@ test("inspection credentials cannot run arbitrary SQL or enable pgdoc", async ()
   );
   assert.equal(fetched, 0);
 });
+
+test("counter catalog accepts only the two attested physical tables in the bound logical database", () => {
+  const t = { envId: "example-env", region: "ap-shanghai" };
+  const env = {
+    EnvId: t.envId,
+    Region: t.region,
+    PackageId: "baas_personal",
+    PostgreSQL: [{ InstanceName: "example-pg", Region: t.region }],
+  };
+  const { proof, catalog } = counterCatalogFixture(t, "example-pg");
+  const verify = () =>
+    verifyCatalog(t, env, { plugin: "ready" }, proof, catalog);
+  assert.equal(verify().length, 2);
+  const original = clone(catalog.Rows);
+  for (const fields of [
+    [0, "other-env"],
+    [1, "versions_other"],
+    [2, "55"],
+    [3, "public"],
+    [4, "documents_99"],
+  ]) {
+    const row = JSON.parse(original[0]);
+    row[fields[0]] = fields[1];
+    catalog.Rows[0] = JSON.stringify(row);
+    assert.throws(verify, /COUNTER_CATALOG_MISMATCH/);
+  }
+  catalog.Rows = original;
+  catalog.Rows.push(original[0]);
+  assert.throws(verify, /COUNTER_CATALOG_MISMATCH/);
+  catalog.Rows.pop();
+  assert.throws(
+    () => verifyCatalog(t, env, { plugin: "missing" }, proof, catalog),
+    /COUNTER_DATABASE_TARGET_MISMATCH/,
+  );
+  proof.collections[0].pg_instance = "another-instance";
+  assert.throws(verify, /COUNTER_RECEIPT_MISMATCH/);
+});
+
+function counterCatalogFixture(target, instance) {
+  const cols = [
+    "logical_database",
+    "collection_name",
+    "collection_id",
+    "physical_schema",
+    "physical_table",
+  ];
+  const sampleId = "aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb";
+  const collections = ["audit_tauri_counter", "versions_tauri_counter"].map(
+    (collection, i) => ({
+      collection,
+      logical_database: target.envId,
+      collection_id: String(i + 50),
+      physical_schema: "pgdoc_data",
+      physical_table: "documents_" + (i + 50),
+      pg_instance: instance,
+      acl: "ADMINONLY",
+      catalog_request_id: sampleId,
+      acl_request_id: sampleId,
+    }),
+  );
+  return {
+    proof: { env_id: target.envId, region: target.region, collections },
+    catalog: {
+      Columns: cols,
+      Rows: collections.map((c) =>
+        JSON.stringify([
+          c.logical_database,
+          c.collection,
+          c.collection_id,
+          c.physical_schema,
+          c.physical_table,
+        ]),
+      ),
+    },
+  };
+}
+
+test("bound counter plan rechecks ACL and creates only the dedicated version function once", async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), "counter-adapter-test-"));
+  const envKey = process.platform === "win32" ? "LOCALAPPDATA" : "HOME";
+  t.mock.method(globalThis, "fetch", async (_url, init) => {
+    const action = init.headers["X-TC-Action"],
+      p = JSON.parse(init.body);
+    let response;
+    if (action === "ExecutePGSql" && p.Sql === catalogSql) response = catalog;
+    else if (action === "GetFunction" && !cloud.functions.has(p.FunctionName))
+      response = { Error: { Code: "ResourceNotFound.Function" } };
+    else {
+      response = await cloud.api(
+        action === "GetFunction" || action === "ListFunctions" ? "scf" : "tcb",
+        action,
+        p,
+      );
+      if (action === "DescribeBillingInfo")
+        response.EnvBillingInfoList[0].PackageId = "baas_personal";
+      if (action === "DescribeBaasPackageList")
+        response.PackageList[0].PackageName = "baas_personal";
+      if (action === "GetFunction") response.FunctionId = "lam-example";
+    }
+    return Response.json({
+      Response: {
+        ...response,
+        RequestId: "aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb",
+      },
+    });
+  });
+  const original = process.env[envKey];
+  process.env[envKey] = folder;
+  t.after(async () => {
+    if (original === undefined) delete process.env[envKey];
+    else process.env[envKey] = original;
+    assert.equal(dirname(resolve(folder)), resolve(tmpdir()));
+    await rm(folder, { recursive: true, force: true });
+  });
+  const data = input(),
+    target = validateAccessInput(data),
+    cloud = fakeCloud(target);
+  cloud.environment.PackageId = "baas_personal";
+  cloud.environment.Databases = [{ InstanceId: "old-db" }];
+  const { proof, catalog } = counterCatalogFixture(target, "postgres-test");
+  const file = await createIntake(data),
+    zip = join(dirname(file), "reviewed.zip"),
+    evidence = join(dirname(file), "catalog.json");
+  await writePrivateBytes(zip, await counterVersionBundle());
+  await writePrivate(evidence, proof);
+  const args = { file, zip, evidence };
+  await assert.rejects(
+    runCounter("plan", args),
+    /COUNTER_PRIVATE_BINDING_REQUIRED/,
+  );
+  await bindPrepaidEnvironment(target.envId);
+  cloud.tables.set("audit_tauri_counter", {
+    acl: "ADMINONLY",
+    indexes: [{ name: "audit_time", key: { occurred_at: -1 } }],
+  });
+  cloud.tables.set("versions_tauri_counter", {
+    acl: "ADMINONLY",
+    indexes: [
+      {
+        name: "versions_created",
+        key: { doc_type: 1, code: 1, created_at: -1, _id: -1 },
+      },
+      {
+        name: "versions_order",
+        key: {
+          doc_type: 1,
+          code: 1,
+          version_sort_key: -1,
+          updated_at: -1,
+          _id: -1,
+        },
+      },
+    ],
+  });
+  const plan = await runCounter("plan", args);
+  assert.equal(plan.action, "create");
+  assert.equal(cloud.writes.length, 0);
+  args.expected = plan.plan;
+  cloud.tables.get("audit_tauri_counter").acl = "READONLY";
+  await assert.rejects(
+    runCounter("apply", args),
+    /COUNTER_COLLECTION_MISMATCH/,
+  );
+  assert.equal(cloud.writes.length, 0);
+  cloud.tables.get("audit_tauri_counter").acl = "ADMINONLY";
+  const result = await runCounter("apply", args);
+  assert.equal(result.verified.status, "Active");
+  await runCounter("apply", args);
+  assert.deepEqual(
+    cloud.writes.map((w) => [w.action, w.p.FunctionName]),
+    [["CreateFunction", "tauri-counter-version-api"]],
+  );
+  const variables = Object.fromEntries(
+    cloud.writes[0].p.Environment.Variables.map((x) => [x.Key, x.Value]),
+  );
+  assert.deepEqual(
+    JSON.parse(JSON.parse(variables.APPLICATION_VERSION_APPS_JSON)),
+    [
+      {
+        appId: "tauri-counter",
+        versionCollection: "versions_tauri_counter",
+        auditCollection: "audit_tauri_counter",
+      },
+    ],
+  );
+  assert.equal(
+    variables.APPLICATION_VERSION_API_PATH,
+    "/apps/tauri-counter/version/v1",
+  );
+  assert.equal(
+    JSON.stringify(result).includes(
+      variables.APPLICATION_VERSION_CREDENTIALS_B64,
+    ),
+    false,
+  );
+});
+test("counter dashboard uses only its attested storage, reviewed release target and live release credential", async () => {
+  const data = input(),
+    target = validateAccessInput(data),
+    valid = validatedConfig(data),
+    secrets = createServiceSecrets(valid);
+  const zip = await counterDashboardBundle();
+  assert.ok(
+    zip.includes(Buffer.from("/v1/functions/tauri-counter-version-api")),
+  );
+  assert.equal(
+    zip.includes(Buffer.from("/v1/functions/application-version-api")),
+    false,
+  );
+  await assert.rejects(
+    dashboardMaterials(valid, secrets, Buffer.from("different ZIP")),
+    /COUNTER_REVIEWED_ZIP_CHANGED/,
+  );
+  const expected = await dashboardMaterials(valid, secrets, zip);
+  assert.equal(expected.apps.length, 1);
+  assert.equal(
+    expected.apps[0].releaseStreams[0].code,
+    "tauri-counter-windows-x64-stable",
+  );
+  const version = (
+    await counterMaterials(valid, secrets, await counterVersionBundle())
+  ).payload;
+  const live = { ...version, Namespace: target.envId, Status: "Active" };
+  const telemetry = counterTelemetry(target);
+  checkDashboardDependencies(target, telemetry, live, version, expected.vars);
+  assert.throws(
+    () =>
+      checkDashboardDependencies(
+        target,
+        telemetry,
+        { ...live, FunctionName: "application-version-api" },
+        version,
+        expected.vars,
+      ),
+    /COUNTER_VERSION_DEPENDENCY_MISMATCH/,
+  );
+  assert.throws(
+    () =>
+      checkDashboardDependencies(target, telemetry, live, version, {
+        ...expected.vars,
+        DASHBOARD_ACCESS_TOKEN_SHA256: "a".repeat(64),
+      }),
+    /COUNTER_DASHBOARD_RELEASE_BINDING_MISMATCH/,
+  );
+  const { proof, catalog, storage } = dashboardCatalogFixture(target);
+  assert.deepEqual(
+    checkDashboardStorage(
+      target,
+      proof.pg_instance,
+      { reviewedStorage: storage },
+      proof,
+      catalog,
+    ),
+    storage,
+  );
+  catalog.Rows[1] = JSON.stringify([
+    target.envId,
+    "versions_tauri_counter",
+    "pgdoc_data",
+    "documents_80",
+  ]);
+  assert.throws(
+    () =>
+      checkDashboardStorage(
+        target,
+        proof.pg_instance,
+        { reviewedStorage: storage },
+        proof,
+        catalog,
+      ),
+    /COUNTER_CATALOG_MISMATCH/,
+  );
+});
+
+function counterTelemetry(target) {
+  const vars = {
+    ALLOWED_APP_IDS: "tauri-counter",
+    CLOUDBASE_ENV_ID: target.envId,
+    TELEMETRY_COLLECTION: "telemetry_tauri_counter",
+    TRACK_PATH: "/apps/tauri-counter/v1/track",
+  };
+  return {
+    FunctionName: "telemetry-tauri-counter",
+    Status: "Active",
+    Namespace: target.envId,
+    Environment: {
+      Variables: Object.entries(vars).map(([Key, Value]) => ({ Key, Value })),
+    },
+  };
+}
+function dashboardCatalogFixture(target) {
+  const proof = {
+    env_id: target.envId,
+    region: target.region,
+    logical_database: target.envId,
+    pg_instance: "postgres-test",
+    observed_acl: "ADMINONLY",
+    collection: "telemetry_tauri_counter",
+    physical_schema: "pgdoc_data",
+    physical_table: "documents_40",
+  };
+  const rows = [
+    [target.envId, proof.collection, "pgdoc_data", proof.physical_table],
+    [target.envId, "versions_tauri_counter", "pgdoc_data", "documents_41"],
+  ];
+  return {
+    proof,
+    catalog: {
+      Columns: [
+        "logical_database",
+        "collection_name",
+        "physical_schema",
+        "physical_table",
+      ],
+      Rows: rows.map((r) => JSON.stringify(r)),
+    },
+    storage: rows.map(([, name, schema, t]) => ({
+      name,
+      table: schema + "." + t,
+      acl: "ADMINONLY",
+    })),
+  };
+}
+
+test("dashboard deployment rejects ACL drift and creates only the reviewed dashboard once", async (t) => {
+  const profile = await mkdtemp(join(tmpdir(), "counter-dashboard-test-"));
+  const envKey = process.platform === "win32" ? "LOCALAPPDATA" : "HOME",
+    previous = process.env[envKey];
+  process.env[envKey] = profile;
+  t.after(async () => {
+    if (previous === undefined) delete process.env[envKey];
+    else process.env[envKey] = previous;
+    assert.equal(dirname(resolve(profile)), resolve(tmpdir()));
+    await rm(profile, { recursive: true, force: true });
+  });
+  const data = input(),
+    target = validateAccessInput(data),
+    valid = validatedConfig(data),
+    secrets = createServiceSecrets(valid);
+  const cloud = fakeCloud(target),
+    { proof, catalog, storage } = dashboardCatalogFixture(target);
+  t.mock.method(globalThis, "fetch", async (_url, init) => {
+    const action = init.headers["X-TC-Action"],
+      p = JSON.parse(init.body);
+    let response;
+    if (action === "ExecutePGSql" && p.Sql === dashboardCatalogSql)
+      response = catalog;
+    else if (action === "GetFunction" && !cloud.functions.has(p.FunctionName))
+      response = { Error: { Code: "ResourceNotFound.Function" } };
+    else {
+      response = await cloud.api(
+        ["ListFunctions", "GetFunction"].includes(action) ? "scf" : "tcb",
+        action,
+        p,
+      );
+      if (action === "DescribeBillingInfo")
+        response.EnvBillingInfoList[0].PackageId = "baas_personal";
+      if (action === "DescribeBaasPackageList")
+        response.PackageList[0].PackageName = "baas_personal";
+      if (action === "GetFunction") response.FunctionId = "lam-example";
+    }
+    return Response.json({
+      Response: {
+        ...response,
+        RequestId: "aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb",
+      },
+    });
+  });
+  await bindPrepaidEnvironment(target.envId);
+  const file = await createIntake(data),
+    folder = dirname(file);
+  const zip = await counterDashboardBundle(),
+    materials = await dashboardMaterials(valid, secrets, zip);
+  const version = (
+    await counterMaterials(valid, secrets, await counterVersionBundle())
+  ).payload;
+  const review = {
+    operation: "tcb:CreateFunction",
+    status: "review-only",
+    envId: target.envId,
+    region: target.region,
+    config: { FunctionName: materials.payload.FunctionName },
+    releaseTarget: version.FunctionName,
+    plan: hash(materials.payload),
+    packageSha256: hash(zip),
+    apps: materials.apps,
+    labels: materials.labels,
+    web: materials.vars.DASHBOARD_WEB_PATH,
+    metrics: materials.vars.DASHBOARD_PATH,
+    reviewedStorage: storage,
+  };
+  const args = {
+    file,
+    evidence: join(folder, "review.json"),
+    storage: join(folder, "db.json"),
+    zip: join(folder, "candidate.zip"),
+    expected: review.plan,
+  };
+  await Promise.all([
+    writePrivate(args.evidence, review),
+    writePrivate(args.storage, proof),
+    writePrivateBytes(args.zip, zip),
+    writePrivate(join(folder, "service-credentials.json"), secrets),
+  ]);
+  cloud.environment.PackageId = "baas_personal";
+  cloud.environment.Databases = [{ InstanceId: "legacy" }];
+  cloud.functions.set(version.FunctionName, {
+    ...version,
+    Namespace: target.envId,
+    Status: "Active",
+  });
+  const telemetry = counterTelemetry(target);
+  cloud.functions.set(telemetry.FunctionName, telemetry);
+  cloud.tables.set("telemetry_tauri_counter", { acl: "READONLY", indexes: [] });
+  cloud.tables.set("versions_tauri_counter", {
+    acl: "ADMINONLY",
+    indexes: materials.versionIndexes,
+  });
+  await assert.rejects(
+    runDashboard("apply", args),
+    /COUNTER_COLLECTION_MISMATCH/,
+  );
+  assert.equal(cloud.writes.length, 0);
+  cloud.tables.get("telemetry_tauri_counter").acl = "ADMINONLY";
+  const result = await runDashboard("apply", args);
+  assert.equal(result.verified.status, "Active");
+  assert.equal(result.verified.variableNames.length, 7);
+  assert.ok(
+    !JSON.stringify(result).includes(materials.vars.DASHBOARD_TOKEN_SHA256),
+  );
+  await runDashboard("apply", args);
+  assert.deepEqual(
+    cloud.writes.map((w) => [w.action, w.p.FunctionName]),
+    [["CreateFunction", "tauri-counter-dashboard"]],
+  );
+});
+
 function input() {
   return {
     schema_version: 1,

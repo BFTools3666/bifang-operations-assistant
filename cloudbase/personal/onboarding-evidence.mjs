@@ -9,7 +9,13 @@ import {
   sep,
 } from "node:path";
 import { createRequire } from "node:module";
-import { check, noLinks, readPrivate } from "./private-files.mjs";
+import {
+  check,
+  matchesPrepaidEnvironment,
+  noLinks,
+  readPrivate,
+} from "./private-files.mjs";
+import { counterClientEvidence } from "./counter-client-evidence.mjs";
 import { hash, resourceBinding, scopedResources } from "./spec.mjs";
 const { intentRouting } = createRequire(import.meta.url)(
   "../../bifang-onboarding.json",
@@ -135,7 +141,7 @@ async function versionManifest(file) {
 }
 
 export async function projectVersion(root, platform) {
-  const native = join(root, "src-tauri");
+  let native = join(root, "src-tauri");
   try {
     await noLinks(native);
     let files = [];
@@ -151,8 +157,14 @@ export async function projectVersion(root, platform) {
         )
       )
         return "";
-      const { version } = await versionManifest(join(root, "package.json"));
-      return typeof version === "string" ? version : "";
+      files = await readdir(root);
+      if (!files.includes("tauri.conf.json")) {
+        if (files.includes("tauri.conf.json5") || files.includes("Tauri.toml"))
+          return "";
+        const { version } = await versionManifest(join(root, "package.json"));
+        return typeof version === "string" ? version : "";
+      }
+      native = root;
     }
     let { version } = await versionManifest(join(native, "tauri.conf.json"));
     if (["windows", "macos", "linux"].includes(platform)) {
@@ -192,6 +204,17 @@ export async function projectVersion(root, platform) {
     throw new Error("PROJECT_VERSION_UNREADABLE");
   }
 }
+export async function previewResources(file, read = readPrivate) {
+  let source;
+  try {
+    source = await read(join(dirname(resolve(file)), "onboarding-source.json"));
+  } catch (error) {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  }
+  return loadResources(source, read);
+}
+
 export async function loadResources(source, read = readPrivate) {
   const input = await read(source.resource),
     receipt = await read(source.receipt);
@@ -199,6 +222,34 @@ export async function loadResources(source, read = readPrivate) {
     dirname(resolve(source.resource)) === dirname(resolve(source.receipt)),
     "RESOURCE_RECEIPT_TARGET_CHANGED",
   );
+  if (receipt.status === "four-routes-control-plane-verified") {
+    const dir = dirname(resolve(source.resource));
+    check(
+      source.app === "tauri-counter" &&
+        (source.services?.update || source.services?.telemetry) &&
+        source.supplement?.length === 3 &&
+        source.supplement.every((f) => dirname(resolve(f)) === dir) &&
+        (await matchesPrepaidEnvironment(
+          input.cloudbase.env_id,
+          input.cloudbase.region,
+        )),
+      "COUNTER_CLIENT_SOURCE_MISMATCH",
+    );
+    const proofs = await Promise.all(source.supplement.map((f) => read(f)));
+    const resources = counterClientEvidence(input.cloudbase, receipt, proofs);
+    const evidenceBinding = hash([receipt, ...proofs]);
+    check(
+      !source.counterEvidence || source.counterEvidence === evidenceBinding,
+      "COUNTER_CLIENT_EVIDENCE_CHANGED",
+    );
+    return {
+      ...resources,
+      evidenceBinding,
+      credentialsFile: join(dir, "service-credentials.json"),
+      services: source.services,
+    };
+  }
+  check(!source.counterEvidence, "COUNTER_CLIENT_EVIDENCE_CHANGED");
   const extra = await Promise.all(
     (source.supplement ?? []).map((f) => read(f)),
   );

@@ -103,7 +103,7 @@ export async function runFlow(
       ? (await read(input.update.credentials_file)).version_credentials
       : input.update.credentials
     : [];
-  const preview = prepareConfirmation(input, credentials);
+  const preview = prepareConfirmation(input, credentials, undefined, resources);
   check(preview.input_binding, "INTEGRATION_FIELDS_INCOMPLETE");
   const binding = hash([source, preview.input_binding]);
   const localPath = (name) => {
@@ -712,7 +712,7 @@ export async function runFlow(
     return result;
   }
   result.dashboard_url = input.services.telemetry
-    ? origin + "/dashboard"
+    ? origin + (resources.dashboardPath ?? "/dashboard")
     : null;
   if (input.services.telemetry) {
     result.dashboard_login = "missing";

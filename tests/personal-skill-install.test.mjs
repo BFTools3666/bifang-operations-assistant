@@ -37,6 +37,8 @@ const required = [
   "cloudbase/personal/dashboard-upgrade.mjs",
   "cloudbase/personal/dashboard-labels.mjs",
   "cloudbase/personal/onboarding-evidence.mjs",
+  "cloudbase/personal/counter-client-evidence.mjs",
+  "cloudbase/personal/counter-deploy.mjs",
   "cloudbase/personal/onboarding.mjs",
   "cloudbase/personal/personal-artifact.mjs",
   "cloudbase/personal/deployed-source.mjs",

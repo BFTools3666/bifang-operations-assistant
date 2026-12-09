@@ -21,20 +21,20 @@
 
 模板：[integration-input.template.json](../assets/integration-input.template.json)。实际文件位于 `%LOCALAPPDATA%\Bifang\PersonalCloudBase\intake\<任务标识>\integration-input.json`，其他系统采用当前用户私有配置目录。先实际创建再给地址，不把占位路径交给客户填写。沿用第一、第二门禁的仓库外、非同步目录、无符号链接、Unix 0700/0600 或 Windows 当前用户+SYSTEM 权限边界；只复用所需运行时凭据，不复制 CAM 管理密钥。
 
-| 字段                                 | 条件、值与来源                                                                                                                                                                                                               |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| schema_version / purpose             | 助手固定为 1 / personal-client-integration-confirmation                                                                                                                                                                      |
-| services.update / services.telemetry | boolean，反映客户明确选择，至少一项 true                                                                                                                                                                                     |
-| app.app_id / app.display_name        | 本次真实应用标识与名称；复用第二门禁、项目事实。app_id 与该环境部署映射一致，当前工具采用 1～50 位小写字母、数字、连字符，首尾字母或数字                                                                                     |
-| targets[].platform / arch            | 真实程序目标 windows/macos/linux；x64/arm64/ia32。多目标逐个列出，不填 x86_64 冒充本合同 arch                                                                                                                                |
-| targets[].channel                    | 发布流已有事实优先；未设通道时默认 stable。与第二门禁的发布流一致，工具接受 1～32 位小写字母、数字、连字符、首尾字母或数字                                                                                                   |
-| targets[].app_version                | 从最终包的权威版本字段自动读，不默认 0.0.0。更新要求 1～50 字符的纯数字点分版本；统计要求完整 SemVer，最长 64 字符。两项均选时同时满足，不能静默去掉 prerelease/build、v 前缀或让客户填假版本绕过；不兼容则列冲突待解决      |
-| targets[].update_code                | 仅更新必填；该 app/platform/arch/channel 已登记的唯一 code，规则同本工具 app_id；不能拿 APP_ID 自动替代发布流 code                                                                                                           |
-| targets[].runtime_credential_id      | 仅更新必填；定位本次发布流的 runtime 凭据，自动从已授权私有文件匹配；同一 app、准确 code、唯一记录                                                                                                                           |
-| update.protocol / base_url           | 仅更新；固定 application-version-api-v1，实际 HTTPS origin + `/tools/version-control/v1`，无尾斜杠、query、fragment、userinfo。从真实部署资料/回执取得；不能根据 env_id 拼域名                                               |
-| update.credentials_file              | 优先自动填第二门禁实际 service-credentials.json 的绝对路径，本地读取其中 version_credentials，不复制整个管理凭据文件到客户端。外部旧凭据文件若不符合私有目录/权限要求，助手复用受限来源或在对话收取缺失的 runtime 字段并回写 |
-| update.credentials                   | 与 credentials_file 二选一；引用文件时保持 []。没有可复用文件时按实际 key 在对话收取缺失的 runtime 字段，由助手写入本任务私有文件；统计单独接入无需任何此类值                                                                |
-| telemetry.protocol / url             | 仅统计；固定 daily-active-v2，真实 HTTPS origin + `/apps/<真实app_id>/v1/track`，无尾斜杠、query、fragment、userinfo                                                                                                         |
+| 字段                                 | 条件、值与来源                                                                                                                                                                                                                    |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| schema_version / purpose             | 助手固定为 1 / personal-client-integration-confirmation                                                                                                                                                                           |
+| services.update / services.telemetry | boolean，反映客户明确选择，至少一项 true                                                                                                                                                                                          |
+| app.app_id / app.display_name        | 本次真实应用标识与名称；复用第二门禁、项目事实。app_id 与该环境部署映射一致，当前工具采用 1～50 位小写字母、数字、连字符，首尾字母或数字                                                                                          |
+| targets[].platform / arch            | 真实程序目标 windows/macos/linux；x64/arm64/ia32。多目标逐个列出，不填 x86_64 冒充本合同 arch                                                                                                                                     |
+| targets[].channel                    | 发布流已有事实优先；未设通道时默认 stable。与第二门禁的发布流一致，工具接受 1～32 位小写字母、数字、连字符、首尾字母或数字                                                                                                        |
+| targets[].app_version                | 从最终包的权威版本字段自动读，不默认 0.0.0。更新要求 1～50 字符的纯数字点分版本；统计要求完整 SemVer，最长 64 字符。两项均选时同时满足，不能静默去掉 prerelease/build、v 前缀或让客户填假版本绕过；不兼容则列冲突待解决           |
+| targets[].update_code                | 仅更新必填；该 app/platform/arch/channel 已登记的唯一 code，规则同本工具 app_id；不能拿 APP_ID 自动替代发布流 code                                                                                                                |
+| targets[].runtime_credential_id      | 仅更新必填；定位本次发布流的 runtime 凭据，自动从已授权私有文件匹配；同一 app、准确 code、唯一记录                                                                                                                                |
+| update.protocol / base_url           | 仅更新；固定 application-version-api-v1，已核验的 HTTPS origin 加更新基础路径（共享部署为 `/tools/version-control/v1`，上海小计数器见下节），无尾斜杠、query、fragment、userinfo。从真实部署资料/回执取得；不能根据 env_id 拼域名 |
+| update.credentials_file              | 优先自动填第二门禁实际 service-credentials.json 的绝对路径，本地读取其中 version_credentials，不复制整个管理凭据文件到客户端。外部旧凭据文件若不符合私有目录/权限要求，助手复用受限来源或在对话收取缺失的 runtime 字段并回写      |
+| update.credentials                   | 与 credentials_file 二选一；引用文件时保持 []。没有可复用文件时按实际 key 在对话收取缺失的 runtime 字段，由助手写入本任务私有文件；统计单独接入无需任何此类值                                                                     |
+| telemetry.protocol / url             | 仅统计；固定 daily-active-v2，真实 HTTPS origin + `/apps/<真实app_id>/v1/track`，无尾斜杠、query、fragment、userinfo                                                                                                              |
 
 未选服务对应对象可保持模板空值，工具不校验、读取或生成该服务请求。每次一个应用，最多 12 个明确发行目标；多应用分别建确认单。不得向模板增加 CAM SecretId/SecretKey、管理面凭据或“已确认”字段。凭据不足只补运行时值，不要求新建 CAM 管理身份。
 
@@ -103,6 +103,10 @@
 通过条件：前置门禁通过、范围明确、所选参数无缺项/冲突、有可信部署合同依据、完整实例已展示且秘密仅私有文件保存、客户明确确认当前版本明细。工具的 awaiting-customer-confirmation 只表示材料生成，不表示客户已确认；绑定摘要仅存在私有实例中，后续实施前核对输入和所选凭据未变。
 
 通过后交付状态为“参数与请求已确认，尚未编码/真实测试”，进入 [第四门禁](personal-client-implementation.md) 先展示并确认 UI，再核验项目架构和编码规范后按已有授权本地实施。客户确认本单不代替 UI 确认，不自动授权部署、发布、安装或真实统计；明确只读/暂不实施限制仍须保留。
+
+## 上海小计数器的分步部署回执
+
+`init` 的 `--receipt` 使用四条路由的最终核验回执，三个 `--supplement` 分别使用同一私有目录中统计、更新和大屏函数的成功核验回执。工具核对本机绑定的上海环境、域名、函数 ID、集合映射、发布流和大屏发布目标，从读回的路由生成 `/apps/tauri-counter/version/v1`。首次预览和之后登记确认时都检查这组来源。项目根目录与 `src-tauri` 中的 Tauri JSON 配置均可用于读取 Windows 版本。请求确认后再进入 4A。
 
 ## 源码依据
 

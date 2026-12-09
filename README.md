@@ -31,7 +31,7 @@
 npm run skill:install
 ```
 
-脚本自动识别当前源码位置，安装/更新本地 Skill 至 `3.0.0-personal.35` 并记录目录；原同名 Skill 先备份。此后在客户项目调用即可，不需要填写源码路径：
+脚本自动识别当前源码位置，安装/更新本地 Skill 至 `3.0.0-personal.38` 并记录目录；原同名 Skill 先备份。此后在客户项目调用即可，不需要填写源码路径：
 
 ```text
 $bifang-public-services-onboarding

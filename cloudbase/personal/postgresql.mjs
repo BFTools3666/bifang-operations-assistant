@@ -12,7 +12,7 @@ export const PGDOC_PROBE_SQL = `SELECT CASE
   ELSE 'partial'
 END AS pgdoc_state`;
 
-export async function inspectPostgreSQL(api, env, spec) {
+export async function probePostgreSQL(api, env, spec) {
   const instances = env.PostgreSQL;
   check(
     Array.isArray(instances) &&
@@ -53,13 +53,17 @@ export async function inspectPostgreSQL(api, env, spec) {
     env.Databases == null || Array.isArray(env.Databases),
     "INVALID_POSTGRESQL_RESULT",
   );
-  // Official enablement can clear an existing FlexDB database. Never automate
-  // that migration, even when the customer authorized ordinary resource creation.
-  check(!env.Databases?.length, "PGDOC_LEGACY_DATABASE_CONFLICT");
   return {
     type: "postgresql",
     document_api: "pgdoc",
     plugin: row[0],
     sql_connectivity: "verified",
   };
+}
+
+export async function inspectPostgreSQL(api, env, spec) {
+  const database = await probePostgreSQL(api, env, spec);
+  // Generic resource plans may enable pgdoc. Keep legacy environments out of that path.
+  check(!env.Databases?.length, "PGDOC_LEGACY_DATABASE_CONFLICT");
+  return database;
 }

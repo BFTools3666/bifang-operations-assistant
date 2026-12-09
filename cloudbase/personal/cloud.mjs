@@ -193,6 +193,18 @@ export function onboardingCostPreflight(api, spec, now = Date.now()) {
   return checkEnvironmentCost(api, spec, now, true);
 }
 async function checkEnvironmentCost(api, spec, now, onboarding) {
+  const { environment, ...cost } = await readEnvironmentCost(
+    api,
+    spec,
+    now,
+    onboarding,
+  );
+  return { database: await inspectPostgreSQL(api, environment, spec), ...cost };
+}
+
+export { table as inspectCollection, matchesIndex };
+
+export async function readEnvironmentCost(api, spec, now, onboarding) {
   const [envs, bills, circle, packages] = await Promise.all([
     api("tcb", "DescribeEnvs", { EnvId: spec.envId }),
     api("tcb", "DescribeBillingInfo", { EnvId: spec.envId }),
@@ -268,7 +280,7 @@ async function checkEnvironmentCost(api, spec, now, onboarding) {
     "FREE_QUOTA_GATE_FAILED",
   );
   return {
-    database: await inspectPostgreSQL(api, e, spec),
+    environment: e,
     package: e.PackageId,
     quota,
     used: usage.DeductValue,

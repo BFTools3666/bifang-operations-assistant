@@ -1,6 +1,6 @@
 # 个人 CloudBase Skill 实施入口
 
-- 个人数据库默认 PostgreSQL，第一门禁不让客户填写类型；DescribeEnvs.PostgreSQL + 固定只读 SQL 核验。两份 CAM 策略在第一门禁包含 ExecutePGSql / EnablePGDocumentExt；第二门禁才按选择/精确计划准备 pgdoc，旧文档库共存或部分安装停止。三类云函数使用官方 Node SDK 文档 API，由 PostgreSQL 承载，不能按集合语法误判底层类型；详见 [PostgreSQL 适配](skills/bifang-public-services-onboarding/references/postgresql.md)。
+- 个人数据库默认 PostgreSQL，第一门禁不让客户填写类型；DescribeEnvs.PostgreSQL + 固定只读 SQL 核验。两份 CAM 策略在第一门禁包含 ExecutePGSql / EnablePGDocumentExt；第二门禁才按选择/精确计划准备 pgdoc，通用计划在旧文档库共存或部分安装时停止。已绑定上海个人版的小计数器专用更新函数和大屏函数分别按 PostgreSQL 适配中的单函数流程处理。三类云函数使用官方 Node SDK 文档 API，由 PostgreSQL 承载，不能按集合语法误判底层类型；详见 [PostgreSQL 适配](skills/bifang-public-services-onboarding/references/postgresql.md)。
 
 本分支 `codex/personal-cloudbase` 重新建设个人免费 CloudBase 接入 Skill。当前定义五道门禁，严格按环境确认→资源准备→参数与请求确认→UI 确认/架构核验/本地实施验收→客户确认后自动保存版本与更新预检执行；第五门禁通过后在已确认范围内直接构建并运行第六步基础制品测试，前一步未通过不能进入下一步。不保留公司集中管理模式的 Skill 入口、授权中心链路或旧门禁。
 

@@ -2,7 +2,7 @@
 name: bifang-public-services-onboarding
 description: 首次为桌面应用接入个人 CloudBase 更新和日活统计，或管理已接入应用的版本。单独调用时先展示「1. 接入统计和更新」「2. 更新版本」并等待选择。明确任务可直接办理。
 metadata:
-  version: "3.0.0-personal.35"
+  version: "3.0.0-personal.38"
   source-repository: "bifang-operations-assistant"
   source-branch: "codex/personal-cloudbase"
 ---
@@ -67,7 +67,7 @@ metadata:
 
 ## 首次接入适用环境
 
-首次接入默认使用 PostgreSQL + 官方 pgdoc Document 插件，开始第一/第二门禁前读 [PostgreSQL 适配](references/postgresql.md)。数据库类型自动核验，不再要求客户填写；第一门禁只读探测，插件缺失留第二门禁按选择和具体计划启用。旧文档库共存或部分安装必须停止，不自动迁移、清空或升级。
+首次接入默认使用 PostgreSQL + 官方 pgdoc Document 插件，开始第一/第二门禁前读 [PostgreSQL 适配](references/postgresql.md)。数据库类型自动核验，不再要求客户填写；第一门禁只读探测，插件缺失留第二门禁按选择和具体计划启用。通用流程遇旧文档库共存或部分安装时停止。已绑定上海个人版为小计数器单独创建更新函数或大屏函数时，使用 PostgreSQL 适配中的专用函数流程。
 
 首次接入默认使用 CloudBase 免费体验版。第一门禁和第二步也接受本机私有绑定中唯一的上海环境已购预付费个人版。已接入应用的日常版本维护复用原环境和已核验的服务；例如薄荷便签使用原付费个人版环境。定位本地规范后，按客户意图选择流程。
 
@@ -121,6 +121,8 @@ metadata:
 第二门禁通过后，完整读取 [参数与请求确认](references/personal-client-confirmation.md)。确认本次客户端仅更新、仅统计或都接入的范围，复用明确选择；先自动识别项目事实、第二门禁产出和适用默认值，只让客户补缺项。
 
 用 `npm run cloudbase:personal:client:init -- --resource <资源输入> --receipt <第二门禁回执> --project <客户项目绝对路径> --app <app_id> --services <update|telemetry|both>` 创建仓库外私有输入文件并给实际路径，助手将对话中收到的缺项回写后用 `preview --file` 离线读取并生成请求。更新使用已部署 application-version-api 的 GET 与两项 runtime 请求头；统计使用无客户端密钥的十字段 POST。不能套用公司外部更新服务或混入 CAM/管理凭据。模板见 [integration-input.template.json](assets/integration-input.template.json)。
+
+上海小计数器的第三门禁使用已核验的专用更新路径，按[分步部署回执](references/personal-client-confirmation.md#上海小计数器的分步部署回执)生成确认单。
 
 参数完整后，回复正文分别展示每个所选服务的实际 URL、方法、请求头、路径/query/body 全字段、值或动态规则、来源、默认行为与待验证事项。密钥只存私有文件，完整含密钥实例另存同目录，正文使用脱敏预览并给文件链接。然后等待客户明确确认与本次预览全文绑定的 confirmation_id；“已填写”和脚本成功不等于通过。所选两项须整体通过，等待时不编码、不发送请求；实质变化重新确认。
 
