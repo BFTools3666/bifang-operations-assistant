@@ -391,6 +391,23 @@ test("CloudBase dashboard page creates a secure session and serves live metrics 
   );
   assert.match(page.body, /href="\/dashboard\/assets\/styles\.css"/);
   assert.equal(page.body.includes("__DASHBOARD_BASE_PATH__"), false);
+  for (const suffix of [
+    "",
+    "/releases",
+    "/assets/app.js",
+    "/assets/releases.js",
+    "/assets/styles.css",
+  ]) {
+    for (const method of ["GET", "HEAD"]) {
+      const asset = await handler({
+        httpMethod: method,
+        path: "/dashboard" + suffix,
+      });
+      assert.equal(asset.statusCode, 200);
+      assert.equal(asset.headers["Cache-Control"], "no-store");
+      if (method === "HEAD") assert.equal(asset.body, "");
+    }
+  }
 
   const unauthenticatedMetrics = await handler({
     httpMethod: "GET",

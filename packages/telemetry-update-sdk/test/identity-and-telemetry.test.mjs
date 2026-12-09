@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import {
   FetchTelemetryTransport,
@@ -8,6 +11,7 @@ import {
   TelemetryTransportError,
   isUuidV4,
 } from "../dist/index.js";
+import { NodeFileIdentityStorage } from "../dist/node.js";
 
 const DEFAULT_NOW = "2026-09-04T08:09:10.123Z";
 
@@ -104,6 +108,44 @@ test("first launch sends exactly one minimal daily_active event", async () => {
   assert.ok(isUuidV4(event.event_id));
   assert.equal(results[0].event, "daily_active");
   assert.equal(results[0].eventId, event.event_id);
+});
+
+test("idle across Beijing midnight emits nothing and only the next eligible launch reports", async (t) => {
+  // 08:00 in Shanghai. Two launches initially share the same natural day.
+  t.mock.timers.enable({
+    apis: ["Date", "setTimeout", "setInterval"],
+    now: new Date("2026-09-04T00:00:00Z").getTime(),
+  });
+  const dir = await mkdtemp(join(tmpdir(), "bifang-sdk-idle-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const transport = new CaptureTransport();
+  async function launch() {
+    const storage = new NodeFileIdentityStorage(dir, { appId: "bifang-tools" });
+    const config = clientConfig(storage, transport, {
+      now: () => new Date(),
+      scheduler: undefined,
+    });
+    const client = await TelemetryClient.init(config);
+    t.mock.timers.tick(1);
+    await client.drain();
+  }
+  async function idle(hours, expectedCount) {
+    for (let hour = 0; hour < hours; hour++) {
+      t.mock.timers.tick(60 * 60 * 1000);
+      await new Promise(setImmediate);
+      assert.equal(transport.calls.length, expectedCount);
+    }
+  }
+
+  await launch();
+  assert.equal(transport.calls.length, 1);
+  await idle(8, 1);
+  await launch();
+  assert.equal(transport.calls.length, 1);
+  await idle(48, 1);
+  await launch();
+  assert.equal(transport.calls.length, 2);
+  assert.equal(transport.events[1].install_id, transport.events[0].install_id);
 });
 
 test("multiple tools keep telemetry endpoint, identity, and daily gate isolated", async () => {

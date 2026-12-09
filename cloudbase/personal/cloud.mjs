@@ -16,7 +16,7 @@ const READS = {
     "RunCommands",
     "ExecutePGSql",
   ]),
-  scf: new Set(["ListFunctions", "GetFunction", "ListTriggers"]),
+  scf: new Set(["ListFunctions", "GetFunction"]),
 };
 export function createPersonalApi(
   input,
@@ -418,62 +418,16 @@ function matchesIndex(a, b) {
 function matchesRoute(a, b) {
   return Object.entries(b).every(([k, v]) => a[k] === v);
 }
-async function triggerInventory(api, trigger) {
-  const items = [];
-  let total;
-  for (let offset = 0; offset < 1000; offset += 100) {
-    const page = await api("scf", "ListTriggers", {
-      Namespace: trigger.Namespace,
-      FunctionName: trigger.FunctionName,
-      Limit: 100,
-      Offset: offset,
-    });
-    check(
-      Array.isArray(page.Triggers) &&
-        Number.isInteger(page.TotalCount) &&
-        page.TotalCount >= 0,
-      "INVALID_TRIGGER_INVENTORY",
-    );
-    check(
-      total === undefined || total === page.TotalCount,
-      "TRIGGER_INVENTORY_DRIFT",
-    );
-    total = page.TotalCount;
-    items.push(...page.Triggers);
-    if (items.length === total) break;
-    check(
-      items.length < total && page.Triggers.length === 100,
-      "INCOMPLETE_TRIGGER_INVENTORY",
-    );
-  }
-  check(
-    items.length === total &&
-      items.every((t) => typeof t?.TriggerName === "string") &&
-      new Set(items.map((t) => JSON.stringify([t.TriggerName, t.Qualifier])))
-        .size === total,
-    "INCOMPLETE_TRIGGER_INVENTORY",
-  );
-  return items;
-}
-function matchesTrigger(actual, expected) {
-  let cron = actual.TriggerDesc;
-  if (typeof cron !== "string") return false;
-  try {
-    if (cron.startsWith("{")) cron = JSON.parse(cron).cron;
-  } catch {
-    return false;
-  }
-  return (
-    actual.TriggerName === expected.TriggerName &&
-    actual.Type === "timer" &&
-    actual.Qualifier === expected.Qualifier &&
-    actual.Enable === 1 &&
-    actual.AvailableStatus === "Available" &&
-    cron === expected.TriggerDesc &&
-    actual.CustomArgument === expected.CustomArgument
-  );
-}
 export async function planResources(api, spec, now = Date.now()) {
+  check(
+    !spec.triggers?.length &&
+      !spec.functions.some(
+        (fn) =>
+          fn.name.startsWith("cleanup-") ||
+          fn.payload.FunctionName.startsWith("cleanup-"),
+      ),
+    "PLAN_CHANGED_REVIEW_REQUIRED",
+  );
   const cost = await costPreflight(api, spec, now);
   const domain = await domainState(api, spec);
   const names = await functionNames(api, spec);
@@ -581,20 +535,6 @@ export async function planResources(api, spec, now = Date.now()) {
         Domain: { Domain: domain.Domain, Routes: [r] },
       });
   }
-  // Timer activation is last: approval includes future scoped expiry deletion.
-  for (const trigger of spec.triggers || []) {
-    const existing = names.has(trigger.FunctionName)
-      ? await triggerInventory(api, trigger)
-      : [];
-    state.push(["triggers", trigger.FunctionName, existing]);
-    const found = existing.filter((t) => t.TriggerName === trigger.TriggerName);
-    check(found.length <= 1, "TRIGGER_CONFLICT");
-    const target = trigger.FunctionName + "/" + trigger.TriggerName;
-    if (found.length) {
-      check(matchesTrigger(found[0], trigger), "TRIGGER_CONFLICT");
-      preserved.push({ kind: "trigger", target });
-    } else push("trigger", target, "CreateTrigger", trigger, "scf");
-  }
   const digest = hash({
     spec,
     database: cost.database,
@@ -642,11 +582,10 @@ export async function planResources(api, spec, now = Date.now()) {
         })),
         shared_functions: (spec.shared || []).map((f) => f.summary),
         routes: spec.routes,
-        triggers: spec.triggers || [],
-        retention: spec.retention,
       },
       preserved,
       skipped_customer_confirmed: spec.skipped,
+      unselected: spec.unselected,
       ...(spec.shared?.length
         ? {
             required_additional_actions: [],
@@ -731,13 +670,6 @@ export async function applyResources(
         "SHARED_FUNCTION_CHANGED_REPLAN_REQUIRED",
       );
     }
-    if (op.kind === "trigger") {
-      const current = await triggerInventory(api, op.payload);
-      check(
-        !current.some((t) => t.TriggerName === op.payload.TriggerName),
-        "TRIGGER_CHANGED_REPLAN_REQUIRED",
-      );
-    }
     onProgress({ status: "creating", kind: op.kind, target: op.target });
     const response = await api(op.service, op.action, op.payload);
     if (op.kind === "pgdoc")
@@ -752,13 +684,6 @@ export async function applyResources(
           check(env?.length === 1, "AMBIGUOUS_ENVIRONMENT");
           verified =
             (await inspectPostgreSQL(api, env[0], spec)).plugin === "ready";
-        } else if (op.kind === "trigger") {
-          const current = await triggerInventory(api, op.payload);
-          const found = current.filter(
-            (t) => t.TriggerName === op.payload.TriggerName,
-          );
-          check(found.length <= 1, "TRIGGER_CONFLICT");
-          verified = found.length === 1 && matchesTrigger(found[0], op.payload);
         } else if (op.kind === "function-configuration") {
           const fn = spec.shared.find((f) => f.name === op.target);
           const current = await api("scf", "GetFunction", {
@@ -829,11 +754,38 @@ export async function applyResources(
   check(final.operations.length === 0, "FINAL_READBACK_INCOMPLETE");
   return {
     status: "resources-created-control-plane-verified",
+    ...resourceCoverage(spec),
     completed,
     origin: final.summary.origin,
     expected_dashboard_labels: spec.dashboardLabels,
     shared_functions: final.summary.resource_details.shared_functions,
     skipped_customer_confirmed: spec.skipped,
     live_http_gui_exe_tested: false,
+  };
+}
+export function resourceCoverage(spec) {
+  const services = Object.fromEntries(
+    ["telemetry", "dashboard", "update"].map((k) => [
+      k,
+      spec.unselected?.includes(k)
+        ? "not-selected"
+        : spec.skipped.includes(k)
+          ? "requires-existing-readback"
+          : "verified",
+    ]),
+  );
+  if (
+    spec.shared?.some(
+      (f) => f.summary.dashboard_label_source === "legacy-package",
+    )
+  )
+    services.dashboard = "requires-package-label";
+  return {
+    service_readback: services,
+    resource_gate: Object.values(services).every(
+      (s) => s === "verified" || s === "not-selected",
+    )
+      ? "verified"
+      : "evidence-required",
   };
 }

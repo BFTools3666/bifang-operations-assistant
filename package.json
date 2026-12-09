@@ -13,6 +13,8 @@
   ],
   "scripts": {
     "skill:install": "node skills/bifang-public-services-onboarding/scripts/local-source.mjs install",
+    "cloudbase:personal:onboarding": "node cloudbase/personal/onboarding.mjs",
+    "cloudbase:personal:dashboard:labels": "node cloudbase/personal/dashboard-labels.mjs",
     "cloudbase:personal:client:init": "node cloudbase/personal/client-confirmation.mjs init",
     "cloudbase:personal:client:preview": "node cloudbase/personal/client-confirmation.mjs preview",
     "cloudbase:personal:init": "node cloudbase/personal/cli.mjs init",

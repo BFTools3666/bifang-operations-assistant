@@ -2,6 +2,10 @@ import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
+const { guides } = createRequire(import.meta.url)(
+  "../../skills/bifang-public-services-onboarding/assets/console-guides.json",
+);
 import {
   createIntake,
   readPrivate,
@@ -14,6 +18,8 @@ import {
   validateAccessInput,
   createServiceSecrets,
   buildSpec,
+  resourceBinding,
+  hash,
   ROOT,
 } from "./spec.mjs";
 import {
@@ -21,6 +27,7 @@ import {
   costPreflight,
   planResources,
   applyResources,
+  resourceCoverage,
 } from "./cloud.mjs";
 import { captureShared } from "./shared.mjs";
 
@@ -55,6 +62,7 @@ export async function run(
         status: "input-created",
         file,
         contains_credentials: false,
+        console_guides: [guides.environment, guides.camKey],
       }),
     );
     return;
@@ -64,7 +72,10 @@ export async function run(
       typeof args[1] === "string" &&
       (mode === "apply"
         ? args.length === 4 && args[2] === "--expected-plan"
-        : args.length === 2),
+        : args.length === 2 ||
+          (mode === "access" &&
+            args.length === 3 &&
+            args[2] === "--confirmed-policies")),
     "INVALID_ARGUMENTS",
   );
   const file = resolve(args[1]);
@@ -81,10 +92,22 @@ export async function run(
       database: cost.database,
       cloud_writes: 0,
       resource_permissions_verified: false,
+      policies_association_confirmed: args[2] === "--confirmed-policies",
       checked_at: new Date(now()).toISOString(),
     };
     const receipt = join(dirname(file), "access-" + randomUUID() + ".json");
     await writePrivate(receipt, result);
+    if (result.policies_association_confirmed) {
+      const proof = join(
+        dirname(file),
+        "gate-one-" + hash([target, data.credentials]) + ".json",
+      );
+      try {
+        await writePrivate(proof, { receipt });
+      } catch (error) {
+        if (error.code !== "EEXIST") throw error;
+      }
+    }
     print(JSON.stringify({ ...result, receipt }));
     return;
   }
@@ -111,6 +134,7 @@ export async function run(
     );
     return;
   }
+  await requireAccessReceipt(file, data);
   const secretsFile = join(dirname(file), "service-credentials.json");
   let secrets;
   try {
@@ -123,7 +147,7 @@ export async function run(
   }
   const sharedFile = join(dirname(file), "shared-baseline.json");
   let shared = null;
-  if (data.resources.update === "extend") {
+  if (validated.resources.update === "extend") {
     try {
       shared = await readPrivate(sharedFile);
     } catch (e) {
@@ -140,6 +164,20 @@ export async function run(
     }
   }
   const spec = await buildSpec(validated, secrets, ROOT, shared);
+  const dashboard =
+    spec.functions.find((f) => f.name === "operations-dashboard-api")
+      ?.payload ??
+    spec.shared?.find((f) => f.name === "operations-dashboard-api")?.after;
+  const receiptIdentity = {
+    env_id: spec.envId,
+    region: spec.region,
+    applications: data.applications,
+    resource_binding: resourceBinding(data),
+    dashboard_login_sha256:
+      dashboard?.Environment?.Variables?.find(
+        (v) => v.Key === "DASHBOARD_ACCESS_TOKEN_SHA256",
+      )?.Value ?? null,
+  };
   if (mode === "prepare") {
     const materialId = randomUUID();
     const functions = [];
@@ -156,7 +194,20 @@ export async function run(
       dirname(file),
       "manual-resources-" + materialId + ".json",
     );
+    const consoleGuides = [
+      guides.postgres,
+      ...(spec.collections.length ? [guides.collections] : []),
+      ...(spec.collections.some((c) => c.indexes.length)
+        ? [guides.indexes]
+        : []),
+      ...(functions.length ? [guides.functionCreate, guides.functionCode] : []),
+      ...(functions.length || spec.shared?.length
+        ? [guides.functionConfig]
+        : []),
+      ...(spec.routes.length ? [guides.domain, guides.routes] : []),
+    ];
     await writePrivate(materials, {
+      console_guides: consoleGuides,
       env_id: spec.envId,
       region: spec.region,
       database: {
@@ -176,13 +227,13 @@ export async function run(
       })),
       expected_dashboard_labels: spec.dashboardLabels,
       routes: spec.routes,
-      triggers: spec.triggers,
-      retention: spec.retention,
       skipped: spec.skipped,
+      unselected: spec.unselected,
     });
     print(
       JSON.stringify({
         status: "manual-materials-prepared",
+        console_guides: consoleGuides,
         materials_file: materials,
         function_zip_files: functions.map((f) => f.zip_file),
         service_credentials_file: secretsFile,
@@ -198,6 +249,9 @@ export async function run(
     check(plan.operations.length === 0, "FINAL_READBACK_INCOMPLETE");
     const result = {
       status: "resources-control-plane-verified",
+      ...resourceCoverage(spec),
+      applications: data.applications,
+      ...receiptIdentity,
       ...plan.summary.resource_details,
       origin: plan.summary.origin,
       skipped_customer_confirmed: spec.skipped,
@@ -209,7 +263,8 @@ export async function run(
       "verification-" + randomUUID() + ".json",
     );
     await writePrivate(receipt, result);
-    print(JSON.stringify({ ...result, receipt }));
+    const { dashboard_login_sha256, resource_binding, ...summary } = result;
+    print(JSON.stringify({ ...summary, receipt }));
     return;
   }
   if (mode === "plan") {
@@ -247,7 +302,12 @@ export async function run(
       },
     });
     const receipt = join(dirname(file), "receipt-" + randomUUID() + ".json");
-    await writePrivate(receipt, { ...result, plan_sha256: args[3], events });
+    await writePrivate(receipt, {
+      ...result,
+      ...receiptIdentity,
+      plan_sha256: args[3],
+      events,
+    });
     print(
       JSON.stringify({
         ...result,
@@ -269,11 +329,40 @@ export async function run(
     throw e;
   }
 }
+export async function requireAccessReceipt(file, data) {
+  const target = {
+    envId: data.cloudbase.env_id,
+    region: data.cloudbase.region,
+  };
+  const proof = join(
+    dirname(file),
+    "gate-one-" + hash([target, data.credentials]) + ".json",
+  );
+  try {
+    const { receipt } = await readPrivate(proof);
+    check(
+      dirname(resolve(receipt)) === dirname(resolve(file)),
+      "ACCESS_EVIDENCE_REQUIRED",
+    );
+    const access = await readPrivate(receipt);
+    check(
+      access.status === "access-verified" &&
+        access.policies_association_confirmed === true &&
+        access.env_id === target.envId &&
+        access.region === target.region,
+      "ACCESS_EVIDENCE_REQUIRED",
+    );
+  } catch (error) {
+    if (error.code === "ENOENT") throw new Error("ACCESS_EVIDENCE_REQUIRED");
+    throw error;
+  }
+}
 export function safeFailure(error) {
   const code = error?.message;
   // Only our closed, static codes are printed. In particular JSON parse errors,
   // server messages, paths from exceptions and unknown API codes are not echoed.
   const known = new Set([
+    "ACCESS_EVIDENCE_REQUIRED",
     "INVALID_COMMAND",
     "INVALID_ARGUMENTS",
     "PRIVATE_PERMISSIONS_REQUIRED",
@@ -286,6 +375,8 @@ export function safeFailure(error) {
     "INVALID_INPUT",
     "INVALID_INPUT_FIELDS",
     "INVALID_RESOURCE_STATE",
+    "RESOURCE_SCOPE_REQUIRED",
+    "SERVICE_OUTSIDE_RESOURCE_SCOPE",
     "SHARED_MODE_REQUIRES_BOTH_SERVICES",
     "SHARED_SNAPSHOT_REQUIRED",
     "SHARED_SNAPSHOT_TARGET_MISMATCH",
@@ -347,11 +438,6 @@ export function safeFailure(error) {
     "COLLECTION_ACL_CONFLICT",
     "INDEX_CONFLICT",
     "INDEX_CHANGED_REPLAN_REQUIRED",
-    "INVALID_TRIGGER_INVENTORY",
-    "TRIGGER_INVENTORY_DRIFT",
-    "INCOMPLETE_TRIGGER_INVENTORY",
-    "TRIGGER_CONFLICT",
-    "TRIGGER_CHANGED_REPLAN_REQUIRED",
     "FUNCTION_CONFLICT",
     "ROUTE_CONFLICT",
     "ROUTE_CHANGED_REPLAN_REQUIRED",
@@ -392,8 +478,6 @@ export function safeFailure(error) {
     "ExecutePGSql",
     "EnablePGDocumentExt",
     "ListFunctions",
-    "ListTriggers",
-    "CreateTrigger",
     "UpdateTable",
     "GetFunction",
     "UpdateFunctionConfiguration",
@@ -403,6 +487,32 @@ export function safeFailure(error) {
   ]);
   return {
     status: "failed",
+    ...(code === "RESOURCE_SCOPE_REQUIRED"
+      ? { fields: [{ key: "resource_scope", fill_in: "conversation" }] }
+      : {}),
+    ...(Array.isArray(error?.fields) &&
+    ["INVALID_ENVIRONMENT", "MISSING_DEPLOYMENT_CREDENTIALS"].includes(code)
+      ? {
+          fields: error.fields
+            .filter((k) =>
+              [
+                "cloudbase.env_id",
+                "cloudbase.region",
+                "credentials.SecretId",
+                "credentials.SecretKey",
+              ].includes(k),
+            )
+            .map((key) => ({
+              key,
+              fill_in: key.startsWith("credentials.")
+                ? "local-private-file"
+                : "conversation",
+              guide: key.startsWith("credentials.")
+                ? guides.camKey
+                : guides.environment,
+            })),
+        }
+      : {}),
     code: known.has(code) ? code : cloudCode || "PRIVATE_OPERATION_FAILED",
     ...(cloudCode &&
     /^Tencent Cloud API error: [A-Za-z][A-Za-z0-9_.-]{0,99}$/u.test(code)

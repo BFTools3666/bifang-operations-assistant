@@ -20,7 +20,7 @@ export const SKILL_PATH = "skills/" + NAME;
 const BRANCH = "codex/personal-cloudbase";
 const BINDING = ".source-location.json";
 const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const requiredFiles = [
+export const requiredFiles = [
   "README.md",
   "AGENTS.md",
   "package.json",
@@ -28,12 +28,23 @@ const requiredFiles = [
   "cloudbase/personal/cli.mjs",
   "cloudbase/personal/client-confirmation.mjs",
   "cloudbase/personal/release-management.mjs",
+  "cloudbase/personal/dashboard-upgrade.mjs",
+  "cloudbase/personal/dashboard-labels.mjs",
+  "cloudbase/personal/onboarding-evidence.mjs",
+  "cloudbase/personal/onboarding.mjs",
+  "cloudbase/personal/personal-artifact.mjs",
+  "cloudbase/personal/deployed-source.mjs",
+  "cloudbase/functions/application-version-api/src/dashboard-releases.js",
+  "cloudbase/functions/application-version-api/src/release-form.js",
+  "cloudbase/functions/operations-dashboard/src/release-service.js",
+  "cloudbase/functions/operations-dashboard/public/releases.html",
+  "cloudbase/functions/operations-dashboard/public/releases.js",
   "cloudbase/personal/private-files.mjs",
+  "cloudbase/personal/input-values.mjs",
   "cloudbase/personal/spec.mjs",
   "cloudbase/personal/cloud.mjs",
   "cloudbase/personal/shared.mjs",
   "cloudbase/personal/postgresql.mjs",
-  "cloudbase/functions/telemetry/src/cleanup.js",
   "cloudbase/functions/telemetry/src/writer.js",
   "cloudbase/tencent-cloud-api.mjs",
   "cloudbase/generate-cloudbaserc.mjs",
@@ -148,8 +159,17 @@ export async function inspectSource(candidate) {
   }
   const files = await filesIn(skillDirectory);
   check(
+    !files.some((file) =>
+      /(?:^|\/)(?:\.cache|__pycache__|node_modules)(?:\/|$)|\.(?:pyc|pyo|zip|skill)$|(?:^|\/)retention-cleanup\.md$/i.test(
+        file,
+      ),
+    ),
+    "STALE_SKILL_ARTIFACTS",
+  );
+  check(
     [
       "agents/openai.yaml",
+      "assets/console-guides.json",
       "assets/resource-input.template.json",
       "assets/integration-input.template.json",
       "assets/cam-inspect-policy.json",
@@ -187,6 +207,10 @@ export async function inspectSource(candidate) {
     skillDirectory,
     version: manifest.skill.version,
     bareInvocation: manifest.intentRouting?.bareInvocation,
+    numberedConfirmation: manifest.numberedConfirmation,
+    choiceMenus: manifest.choiceMenus,
+    fileInput: manifest.fileInput,
+    consoleGuidance: manifest.consoleGuidance,
     branch: BRANCH,
     sourceKind,
     files,
@@ -211,6 +235,14 @@ export async function resolveSource({
       via,
       version: result.version,
       ...(result.bareInvocation && { bareInvocation: result.bareInvocation }),
+      ...(result.numberedConfirmation && {
+        numberedConfirmation: result.numberedConfirmation,
+      }),
+      ...(result.choiceMenus && { choiceMenus: result.choiceMenus }),
+      ...(result.fileInput && { fileInput: result.fileInput }),
+      ...(result.consoleGuidance && {
+        consoleGuidance: result.consoleGuidance,
+      }),
       branch: result.branch,
       sourceKind: result.sourceKind,
       skill: path.join(result.skillDirectory, "SKILL.md"),
@@ -305,7 +337,12 @@ export async function installSkill({
   codexHome = process.env.CODEX_HOME || path.join(os.homedir(), ".codex"),
 } = {}) {
   const checked = await inspectSource(path.resolve(source));
-  const home = path.resolve(codexHome);
+  // Desktop can supply a namespaced local drive. Recursive mkdir must see its drive root.
+  const home = path.resolve(
+    process.platform === "win32" && /^\\\\\?\\[a-z]:\\/i.test(codexHome)
+      ? codexHome.slice(4)
+      : codexHome,
+  );
   // Only the named skill is replaced. Stage and backup remain outside the skills loader.
   check(
     home !== checked.root &&

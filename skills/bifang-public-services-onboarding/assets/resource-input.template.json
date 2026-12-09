@@ -14,6 +14,7 @@
     "Token": "",
     "expires_at": ""
   },
+  "resource_scope": "",
   "resources": {
     "telemetry": "unknown",
     "update": "unknown",
@@ -23,14 +24,7 @@
     {
       "app_id": "",
       "display_name": "",
-      "release_streams": [
-        {
-          "platform": "",
-          "architecture": "",
-          "channel": "stable",
-          "code": ""
-        }
-      ]
+      "release_streams": []
     }
   ],
   "existing_resource_overrides": [],

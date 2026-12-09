@@ -85,10 +85,16 @@ class Element {
 async function browser(search, appLabels) {
   const elements = new Map();
   const requests = [];
+  const network = [];
   const history = [];
   const context = vm.createContext({
     URLSearchParams,
     Intl,
+    Date,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
     location: { search },
     history: { replaceState: (_state, _title, url) => history.push(url) },
     requestAnimationFrame: (callback) => callback(),
@@ -100,7 +106,10 @@ async function browser(search, appLabels) {
       createElement: (tagName) => new Element(tagName),
       querySelectorAll: () => [],
     },
-    fetch: async (url) => {
+    fetch: async (url, options = {}) => {
+      network.push(
+        `${options.method ?? "GET"} ${url.replace("__DASHBOARD_BASE_PATH__", "")}`,
+      );
       if (url.endsWith("/api/session")) {
         return { ok: true, json: async () => ({ authenticated: true }) };
       }
@@ -114,10 +123,32 @@ async function browser(search, appLabels) {
       };
     },
   });
+  context.window = context;
   vm.runInContext(source, context, { filename: "public/app.js" });
   await new Promise(setImmediate);
-  return { context, elements, requests, history };
+  return { context, elements, requests, history, network };
 }
+
+test("opening the dashboard reads the session and metrics once, idle time reads nothing and Refresh reads metrics once", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"] });
+  const page = await browser("");
+  const metrics = "GET /api/metrics?app_id=all&days=14";
+  const opened = ["GET /api/session", metrics];
+  assert.deepEqual(page.network, opened);
+
+  async function idle(expected) {
+    for (let hour = 0; hour < 48; hour++) {
+      t.mock.timers.tick(60 * 60 * 1000);
+      await new Promise(setImmediate);
+      assert.deepEqual(page.network, expected, `idle hour ${hour + 1}`);
+    }
+  }
+  await idle(opened);
+  await page.elements.get("refresh-button").listeners.get("click")();
+  const refreshed = [...opened, metrics];
+  assert.deepEqual(page.network, refreshed);
+  await idle(refreshed);
+});
 
 test("browser resolves new-app deep links against enabled IDs and uses projected names", async () => {
   const result = await browser(

@@ -16,7 +16,7 @@ const CORS_HEADERS = Object.freeze({
   "Access-Control-Allow-Headers": "Content-Type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Max-Age": "600",
+  "Cache-Control": "no-store",
   "Content-Type": "application/json; charset=utf-8",
 });
 
@@ -105,9 +105,8 @@ function createHandler(options = {}) {
         ),
         active_date: activeDate,
         received_at: receivedAtIso,
-        // Date marks eligibility for the configured retention mechanism.
-        // Personal deployments use bounded scheduled cleanup after expiry;
-        // writing this field alone does not delete any records.
+        // Preserve the stored expiry timestamp for existing consumers.
+        // Data removal depends on the environment’s own retention policy.
         expires_at: new Date(
           receivedAt.getTime() + TELEMETRY_RETENTION_MILLISECONDS,
         ),
@@ -321,7 +320,7 @@ function jsonResponse(statusCode, body, extraHeaders = {}) {
 function emptyResponse(statusCode) {
   return {
     statusCode,
-    headers: CORS_HEADERS,
+    headers: { ...CORS_HEADERS, "Access-Control-Max-Age": "600" },
     isBase64Encoded: false,
     body: "",
   };

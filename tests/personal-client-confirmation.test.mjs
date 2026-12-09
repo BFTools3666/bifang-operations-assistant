@@ -15,6 +15,7 @@ import {
   privateRoot,
 } from "../cloudbase/personal/private-files.mjs";
 import { ROOT } from "../cloudbase/personal/spec.mjs";
+import { saveInputValues } from "../cloudbase/personal/input-values.mjs";
 
 const require = createRequire(import.meta.url);
 const {
@@ -71,6 +72,12 @@ test("generated requests satisfy the actual local update and telemetry handlers"
   const result = prepareConfirmation(input, input.update.credentials, now);
   assert.equal(result.status, "awaiting-customer-confirmation");
   assert.equal(result.customer_confirmed, false);
+  assert.deepEqual(result.defaults.update, {
+    timeout_ms: 5000,
+    startup_check: true,
+    manual_check: true,
+    delivery: "external-link",
+  });
   const updates = updateHandler({
     applications: [
       {
@@ -148,9 +155,18 @@ test("missing fields and incompatible versions stop the entire combined preview"
   const blocked = prepareConfirmation(input, input.update.credentials, now);
   assert.equal(blocked.status, "needs-input");
   assert.ok(blocked.fields.includes("update.base_url"));
-  assert.ok(
-    blocked.fields.includes("targets[0].app_version.update_numeric_dotted"),
+  assert.ok(blocked.fields.includes("targets[0].app_version"));
+  input.targets[0].app_version = "";
+  const empty = prepareConfirmation(input, input.update.credentials, now);
+  assert.deepEqual(
+    empty.fields.filter((key) => key.includes("app_version")),
+    ["targets[0].app_version"],
   );
+  assert.deepEqual(empty.field_formats["targets[0].app_version"], [
+    "数字点分版本",
+    "SemVer",
+  ]);
+  input.targets[0].app_version = "1.2.3-beta.1";
   assert.equal(blocked.requests, undefined);
   input.services.update = false;
   const telemetry = prepareConfirmation(input, [], now);
@@ -252,7 +268,18 @@ test("CLI reuses private service file and writes complete private examples witho
   });
   input.update.credentials_file = credentialFile;
   input.update.credentials = [];
+  const actualVersion = input.targets[0].app_version;
+  input.targets[0].app_version = "";
   await writeFile(file, JSON.stringify(input), "utf8");
+  await runConfirmation(["preview", "--file", file], {
+    print: (s) => prints.push(s),
+  });
+  const missing = JSON.parse(prints.pop());
+  assert.deepEqual(missing.fields, ["targets[0].app_version"]);
+  const saved = await saveInputValues(file, {
+    [missing.fields[0]]: actualVersion,
+  });
+  assert.equal(saved.status, "saved-and-read-back");
   const originalFetch = globalThis.fetch;
   globalThis.fetch = () => {
     throw new Error("Network access forbidden in confirmation");

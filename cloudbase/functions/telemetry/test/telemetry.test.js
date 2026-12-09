@@ -293,12 +293,35 @@ describe("HTTP Event function handler", () => {
     });
 
     assert.equal(response.statusCode, 204);
+    assert.equal(response.headers["Cache-Control"], "no-store");
+    assert.equal(response.headers["Access-Control-Max-Age"], "600");
     assert.equal(response.body, "");
     assert.equal(
       response.headers["Access-Control-Allow-Methods"],
       "POST, OPTIONS",
     );
     assert.equal(writes.length, 0);
+  });
+  test("all business responses forbid storage and do not set the preflight lifetime", async () => {
+    for (const [expected, options, payload] of [
+      [202, {}, makePayload()],
+      [400, {}, {}],
+      [429, { burstGuard: { allow: () => false } }, makePayload()],
+      [
+        500,
+        {
+          writer: async () => {
+            throw Error("mock failure");
+          },
+        },
+        makePayload(),
+      ],
+    ]) {
+      const response = await makeHarness(options).handler(makeRequest(payload));
+      assert.equal(response.statusCode, expected);
+      assert.equal(response.headers["Cache-Control"], "no-store");
+      assert.equal(response.headers["Access-Control-Max-Age"], undefined);
+    }
   });
 
   test("returns safe 404 and 405 responses for routes outside the contract", async () => {

@@ -55,10 +55,7 @@ export async function inspectPostgreSQL(api, env, spec) {
   );
   // Official enablement can clear an existing FlexDB database. Never automate
   // that migration, even when the customer authorized ordinary resource creation.
-  check(
-    row[0] === "ready" || !env.Databases?.length,
-    "PGDOC_LEGACY_DATABASE_CONFLICT",
-  );
+  check(!env.Databases?.length, "PGDOC_LEGACY_DATABASE_CONFLICT");
   return {
     type: "postgresql",
     document_api: "pgdoc",

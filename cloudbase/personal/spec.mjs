@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { lstat, readdir, readFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import { resolve, join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
@@ -14,6 +14,9 @@ import { check, noLinks } from "./private-files.mjs";
 import { DASHBOARD_LABEL_MARKER, extendShared } from "./shared.mjs";
 
 const require = createRequire(import.meta.url);
+const {
+  releaseToken,
+} = require("../functions/operations-dashboard/src/release-service.js");
 const {
   parseCredentials,
 } = require("../functions/application-version-api/src/auth.js");
@@ -41,11 +44,14 @@ export function validateAccessInput(value, now = Date.now()) {
     );
     keys(value.cloudbase, ["env_id", "region", "database_type", "http_origin"]);
     const c = value.cloudbase;
-    check(
-      /^[a-z0-9][a-z0-9-]{0,127}$/.test(c.env_id) &&
-        ["ap-shanghai", "ap-beijing", "ap-guangzhou"].includes(c.region),
-      "INVALID_ENVIRONMENT",
-    );
+    const fields = [];
+    if (
+      typeof c.env_id !== "string" ||
+      !/^[a-z0-9][a-z0-9-]{0,127}$/.test(c.env_id)
+    )
+      fields.push("cloudbase.env_id");
+    if (!["ap-shanghai", "ap-beijing", "ap-guangzhou"].includes(c.region))
+      fields.push("cloudbase.region");
     check(["", "postgresql"].includes(c.database_type), "POSTGRESQL_REQUIRED");
     check(typeof c.http_origin === "string", "INVALID_ORIGIN");
     if (c.http_origin) {
@@ -71,16 +77,25 @@ export function validateAccessInput(value, now = Date.now()) {
     ]);
     const cr = value.credentials;
     check(cr.mode === "api-key", "API_KEY_MODE_REQUIRED");
-    check(
-      [cr.SecretId, cr.SecretKey].every(
-        (v) =>
-          typeof v === "string" &&
-          v.length > 0 &&
-          v.length <= 8192 &&
-          !/[\s\u0000-\u001f\u007f]/u.test(v),
-      ),
-      "MISSING_DEPLOYMENT_CREDENTIALS",
-    );
+    for (const key of ["SecretId", "SecretKey"]) {
+      const v = cr[key];
+      if (
+        typeof v !== "string" ||
+        !v.length ||
+        v.length > 8192 ||
+        /[\s\u0000-\u001f\u007f]/u.test(v)
+      )
+        fields.push("credentials." + key);
+    }
+    if (fields.length)
+      throw Object.assign(
+        new Error(
+          fields[0].startsWith("cloudbase.")
+            ? "INVALID_ENVIRONMENT"
+            : "MISSING_DEPLOYMENT_CREDENTIALS",
+        ),
+        { fields },
+      );
     check(
       typeof cr.Token === "string" &&
         cr.Token.length <= 8192 &&
@@ -100,6 +115,25 @@ export function validateAccessInput(value, now = Date.now()) {
     throw new Error("INVALID_INPUT");
   }
 }
+// Older intakes did not store an explicit service selection.
+export function scopedResources(data) {
+  if (!Object.hasOwn(data, "resource_scope") || data.resource_scope === "both")
+    return data.resources;
+  check(
+    ["update", "telemetry"].includes(data.resource_scope),
+    "RESOURCE_SCOPE_REQUIRED",
+  );
+  return Object.fromEntries(
+    Object.entries(data.resources).filter(([service]) =>
+      data.resource_scope === "update"
+        ? service === "update"
+        : service !== "update",
+    ),
+  );
+}
+export const resourceBinding = (data) =>
+  hash([data.cloudbase, data.applications, scopedResources(data)]);
+
 export function validateInput(value, now = Date.now()) {
   try {
     keys(value, [
@@ -108,6 +142,7 @@ export function validateInput(value, now = Date.now()) {
       "cloudbase",
       "credentials",
       "resources",
+      ...(Object.hasOwn(value, "resource_scope") ? ["resource_scope"] : []),
       "applications",
       "existing_resource_overrides",
       "existing_service_credentials_file",
@@ -126,17 +161,17 @@ export function validateInput(value, now = Date.now()) {
       ),
       "INVALID_RESOURCE_STATE",
     );
-    if (Object.values(value.resources).every((v) => v === "created"))
+    const resources = scopedResources(value);
+    if (Object.values(resources).every((v) => v === "created"))
       return { skipped: true };
     check(
-      !Object.values(value.resources).includes("unknown"),
+      !Object.values(resources).includes("unknown"),
       "RESOURCE_STATE_UNKNOWN",
     );
     validateAccessInput(value, now);
     check(
-      value.resources.telemetry !== "extend" &&
-        (value.resources.update === "extend") ===
-          (value.resources.dashboard === "extend"),
+      resources.telemetry !== "extend" &&
+        (resources.update === "extend") === (resources.dashboard === "extend"),
       "SHARED_MODE_REQUIRES_BOTH_SERVICES",
     );
     check(
@@ -168,12 +203,12 @@ export function validateInput(value, now = Date.now()) {
         value.applications.map((a) => [a.app_id, a.display_name]),
       ),
     );
-    if (["missing", "extend"].includes(value.resources.update))
+    if (["missing", "extend"].includes(resources.update))
       check(
         apps.every((a) => a.releaseStreams.length > 0),
         "UPDATE_STREAM_REQUIRED",
       );
-    return { skipped: false, input: value, registry, apps };
+    return { skipped: false, input: value, registry, apps, resources };
   } catch (e) {
     if (/^[A-Z_]+$/.test(e.message)) throw e;
     throw new Error("INVALID_INPUT");
@@ -181,9 +216,9 @@ export function validateInput(value, now = Date.now()) {
 }
 export function createServiceSecrets(validated) {
   const token = () => randomBytes(32).toString("base64url");
-  const { input, apps } = validated;
+  const { resources, apps } = validated;
   const credentials = [];
-  if (["missing", "extend"].includes(input.resources.update))
+  if (["missing", "extend"].includes(resources.update))
     for (const app of apps) {
       for (const stream of app.releaseStreams)
         credentials.push({
@@ -211,7 +246,7 @@ export function createServiceSecrets(validated) {
     schema_version: 1,
     binding: secretBinding(validated),
     dashboard:
-      input.resources.dashboard === "missing"
+      resources.dashboard === "missing"
         ? { CLOUDBASE_METRICS_TOKEN: token(), DASHBOARD_ACCESS_TOKEN: token() }
         : {},
     version_credentials: credentials,
@@ -222,7 +257,7 @@ function secretBinding(v) {
     v.input.cloudbase.env_id,
     v.input.cloudbase.region,
     v.registry,
-    v.input.resources,
+    v.resources,
   ]);
 }
 function credentialConfig(v, secrets) {
@@ -230,7 +265,7 @@ function credentialConfig(v, secrets) {
     secrets.schema_version === 1 && secrets.binding === secretBinding(v),
     "SERVICE_SECRETS_TARGET_MISMATCH",
   );
-  const expected = ["missing", "extend"].includes(v.input.resources.update)
+  const expected = ["missing", "extend"].includes(v.resources.update)
     ? v.apps.flatMap((a) => [
         ...a.releaseStreams.map((s) => [a.appId, [s.code], "runtime"]),
         [a.appId, a.releaseStreams.map((s) => s.code), "managementRead"],
@@ -275,29 +310,62 @@ function credentialConfig(v, secrets) {
     check(parseCredentials(result, appIds) !== null, "INVALID_SERVICE_SECRETS");
   return result;
 }
-export async function sourceBundle(dir, labels, root = ROOT, cleanup = false) {
+// Only maintained runtime files may enter deployable ZIPs. Never recursively
+// package a source directory that may contain stale modules or local caches.
+const FUNCTION_FILES = {
+  telemetry: [
+    "src/burst-guard.js",
+    "src/handler.js",
+    "src/validation.js",
+    "src/writer.js",
+  ],
+  "application-version-api": [
+    "src/auth.js",
+    "src/dashboard-releases.js",
+    "src/errors.js",
+    "src/handler.js",
+    "src/memory-repository.js",
+    "src/rate-limit.js",
+    "src/release-form.js",
+    "src/repository.js",
+    "src/validation.js",
+    "src/version.js",
+  ],
+  "operations-dashboard": [
+    "src/aggregate.js",
+    "src/app-labels.js",
+    "src/app-labels.json",
+    "src/diagnostics.js",
+    "src/handler.js",
+    "src/reader.js",
+    "src/release-service.js",
+    "src/validation.js",
+    "src/version-reader.js",
+    "src/web.js",
+    "public/app.js",
+    "public/index.html",
+    "public/releases.html",
+    "public/releases.js",
+    "public/styles.css",
+  ],
+};
+export async function sourceBundle(dir, labels, root = ROOT) {
+  const files =
+    FUNCTION_FILES[
+      dir.replace(/^\.\//, "").replace("cloudbase/functions/", "")
+    ];
+  check(Array.isArray(files), "INVALID_SOURCE");
   const entries = [];
-  async function walk(relative) {
+  for (const relative of ["index.js", "package.json", ...files]) {
     const full = join(root, dir, relative);
     await noLinks(full);
     const s = await lstat(full);
-    if (s.isDirectory()) {
-      for (const child of (await readdir(full)).sort())
-        await walk(relative ? relative + "/" + child : child);
-    } else {
-      check(s.isFile() && s.size < 1000000, "INVALID_SOURCE");
-      let body = await readFile(full);
-      if (cleanup && relative === "index.js")
-        body = Buffer.from(
-          'exports.main = require("./src/cleanup.js").main;\n',
-        );
-      if (relative === "src/app-labels.json")
-        body = Buffer.from(JSON.stringify(labels));
-      entries.push({ name: relative, body });
-    }
+    check(s.isFile() && s.size < 1000000, "INVALID_SOURCE");
+    let body = await readFile(full);
+    if (relative === "src/app-labels.json")
+      body = Buffer.from(JSON.stringify(labels));
+    entries.push({ name: relative, body });
   }
-  for (const entry of ["index.js", "package.json", "src"]) await walk(entry);
-  if (dir.endsWith("operations-dashboard")) await walk("public");
   const zip = createSourceZip(entries);
   check(zip.length < 1500000, "SOURCE_TOO_LARGE");
   return zip;
@@ -309,16 +377,24 @@ export async function buildSpec(
   sharedSnapshot = null,
 ) {
   const c = v.input.cloudbase,
-    selected = v.input.resources;
+    selected = v.resources;
   const b64 = credentialConfig(v, secrets);
   const shared =
     selected.update === "extend" ? extendShared(v, sharedSnapshot, b64) : [];
-  const config = createCloudBaseConfig(v.registry);
+  // A telemetry-only dashboard must not query version collections for streams
+  // recorded as project facts but outside the approved deployment scope.
+  const config = createCloudBaseConfig(
+    v.input.resource_scope === "telemetry"
+      ? {
+          ...v.registry,
+          apps: v.registry.apps.map((app) => ({ ...app, release_streams: [] })),
+        }
+      : v.registry,
+  );
   const labels = Object.fromEntries(
     v.input.applications.map((a) => [a.app_id, a.display_name]),
   );
   const functions = [];
-  const triggers = [];
   for (const fn of config.functions) {
     const kind = fn.name.startsWith("telemetry-")
       ? "telemetry"
@@ -328,6 +404,11 @@ export async function buildSpec(
     if (selected[kind] !== "missing") continue;
     const variables = { ...fn.envVariables, CLOUDBASE_ENV_ID: c.env_id };
     if (kind === "update") variables.APPLICATION_VERSION_CREDENTIALS_B64 = b64;
+    if (kind === "update" && secrets.dashboard?.DASHBOARD_ACCESS_TOKEN) {
+      variables.DASHBOARD_RELEASE_TOKEN_SHA256 = hash(
+        releaseToken(hash(secrets.dashboard.DASHBOARD_ACCESS_TOKEN), c.env_id),
+      );
+    }
     if (kind === "dashboard") {
       const d = secrets.dashboard;
       check(
@@ -372,43 +453,6 @@ export async function buildSpec(
       (kind === "dashboard" ? DASHBOARD_LABEL_MARKER : "personal-onboarding:") +
       hash([zip.toString("base64"), payload.Environment]).slice(0, 40);
     functions.push({ name: fn.name, payload });
-    if (kind === "telemetry") {
-      const cleanupName = "cleanup-" + variables.ALLOWED_APP_IDS;
-      const cleanupZip = await sourceBundle(fn.dir, labels, root, true);
-      const cleanupPayload = {
-        ...payload,
-        FunctionName: cleanupName,
-        Handler: "index.main",
-        Code: { ZipFile: cleanupZip.toString("base64") },
-        Environment: {
-          Variables: payload.Environment.Variables.filter((v) =>
-            [
-              "ALLOWED_APP_IDS",
-              "TELEMETRY_COLLECTION",
-              "CLOUDBASE_ENV_ID",
-            ].includes(v.Key),
-          ),
-        },
-      };
-      cleanupPayload.Description =
-        "personal-onboarding:" +
-        hash([
-          cleanupZip.toString("base64"),
-          cleanupPayload.Environment,
-          cleanupPayload.Handler,
-        ]).slice(0, 40);
-      functions.push({ name: cleanupName, payload: cleanupPayload });
-      triggers.push({
-        Namespace: c.env_id,
-        FunctionName: cleanupName,
-        TriggerName: "cleanup-expired",
-        Type: "timer",
-        TriggerDesc: "0 */15 * * * * *",
-        Qualifier: "$LATEST",
-        Enable: "OPEN",
-        CustomArgument: "telemetry-cleanup-v1",
-      });
-    }
   }
   const collections = [];
   const index = (name, key, extra = {}) => ({ name, key, ...extra });
@@ -417,7 +461,7 @@ export async function buildSpec(
     if (selected.telemetry === "missing")
       collections.push({
         name: "telemetry_" + suffix,
-        indexes: [index("expires_at_cleanup", { expires_at: 1, _id: 1 })],
+        indexes: [],
       });
     if (["missing", "extend"].includes(selected.update))
       collections.push(
@@ -478,20 +522,9 @@ export async function buildSpec(
     shared,
     collections,
     routes,
-    triggers,
-    retention:
-      selected.telemetry === "missing"
-        ? {
-            mode: "ordinary-index-and-scheduled-cleanup",
-            expires_after_days: 30,
-            schedule_minutes: 15,
-            max_records_per_run: 100,
-            deletion_scope:
-              "configured-app-telemetry-only; expires_at <= server-start-time",
-            timing: "eventual; backlog-or-failures-delay-deletion",
-            live_cleanup_verified: false,
-          }
-        : null,
+    unselected: Object.keys(v.input.resources).filter(
+      (key) => !Object.hasOwn(selected, key),
+    ),
     skipped: Object.entries(selected)
       .filter(([, s]) => s === "created")
       .map(([k]) => k),

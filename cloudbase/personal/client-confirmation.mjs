@@ -11,6 +11,8 @@ import {
 } from "./private-files.mjs";
 import { ROOT, hash } from "./spec.mjs";
 import { safeFailure } from "./cli.mjs";
+import { parseArgs } from "node:util";
+import { loadResources, projectVersion } from "./onboarding-evidence.mjs";
 
 const require = createRequire(import.meta.url);
 const {
@@ -143,10 +145,6 @@ export function validateConfirmation(input) {
       );
       codes.add(t.update_code);
       need(
-        passes(validateVersion, t.app_version),
-        field + ".app_version.update_numeric_dotted",
-      );
-      need(
         typeof t.runtime_credential_id === "string" &&
           /^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$/.test(
             t.runtime_credential_id,
@@ -154,8 +152,11 @@ export function validateConfirmation(input) {
         field + ".runtime_credential_id",
       );
     }
-    if (input.services.telemetry)
-      need(isSemVer(t.app_version), field + ".app_version.telemetry_semver");
+    need(
+      (!input.services.update || passes(validateVersion, t.app_version)) &&
+        (!input.services.telemetry || isSemVer(t.app_version)),
+      field + ".app_version",
+    );
   });
   if (input.services.update) {
     if (
@@ -204,6 +205,24 @@ export function validateConfirmation(input) {
   return missing;
 }
 
+function fieldFeedback(input, fields) {
+  const versionFields = fields.filter((key) => key.endsWith(".app_version"));
+  const formats = [
+    ...(input?.services?.update ? ["数字点分版本"] : []),
+    ...(input?.services?.telemetry ? ["SemVer"] : []),
+  ];
+  return {
+    fields,
+    ...(versionFields.length
+      ? {
+          field_formats: Object.fromEntries(
+            versionFields.map((key) => [key, formats]),
+          ),
+        }
+      : {}),
+  };
+}
+
 // Returns secret-bearing material for private storage. Callers must use publicPreview
 // for output; this function performs no network I/O and never invokes a client.
 export function prepareConfirmation(
@@ -212,7 +231,8 @@ export function prepareConfirmation(
   now = new Date(),
 ) {
   const missing = validateConfirmation(input);
-  if (missing.length) return { status: "needs-input", fields: missing };
+  if (missing.length)
+    return { status: "needs-input", ...fieldFeedback(input, missing) };
   const requests = [],
     bound = [];
   if (input.services.update) {
@@ -298,10 +318,10 @@ export function prepareConfirmation(
       });
     }
   });
-  return {
+  const body = {
     schema_version: 1,
     status: "awaiting-customer-confirmation",
-    confirmation_id: randomUUID(),
+    preview_nonce: randomUUID(),
     generated_at: now.toISOString(),
     input_binding: hash([input, bound]),
     services: input.services,
@@ -314,7 +334,6 @@ export function prepareConfirmation(
               timeout_ms: 5000,
               startup_check: true,
               manual_check: true,
-              periodic_check_minutes: 0,
               delivery: "external-link",
             },
           }
@@ -326,7 +345,8 @@ export function prepareConfirmation(
               day_timezone: "Asia/Shanghai",
               max_attempts_per_day: 1,
               retry: false,
-              retention_days: 30,
+              expires_at_after_days: 30,
+              automatic_deletion_provisioned: false,
             },
           }
         : {}),
@@ -339,10 +359,12 @@ export function prepareConfirmation(
     cloud_requests: 0,
     customer_confirmed: false,
   };
+  return { ...body, confirmation_id: hash(body) };
 }
 export function publicPreview(result) {
   const output = structuredClone(result);
   delete output.input_binding;
+  delete output.preview_nonce;
   for (const r of output.requests || [])
     if (r.service === "update") {
       r.headers["x-app-key"] = "<从私有文件读取；不回显>";
@@ -354,15 +376,88 @@ export async function runConfirmation(argv, { print = console.log } = {}) {
   const [mode, ...args] = argv;
   check(["init", "preview"].includes(mode), "INVALID_COMMAND");
   if (mode === "init") {
-    check(args.length === 0, "INVALID_ARGUMENTS");
-    const file = await createIntake(
-      JSON.parse(await readFile(TEMPLATE, "utf8")),
-      "integration-input.json",
-    );
+    const template = JSON.parse(await readFile(TEMPLATE, "utf8"));
+    let source;
+    if (args.length) {
+      const { values: v } = parseArgs({
+        args,
+        options: {
+          resource: { type: "string" },
+          receipt: { type: "string" },
+          project: { type: "string" },
+          app: { type: "string" },
+          services: { type: "string" },
+          supplement: { type: "string", multiple: true },
+        },
+      });
+      check(
+        v.resource &&
+          v.receipt &&
+          v.project &&
+          v.app &&
+          ["both", "update", "telemetry"].includes(v.services),
+        "INVALID_ARGUMENTS",
+      );
+      const services = {
+        update: v.services !== "telemetry",
+        telemetry: v.services !== "update",
+      };
+      source = {
+        resource: resolve(v.resource),
+        receipt: resolve(v.receipt),
+        project: resolve(v.project),
+        app: v.app,
+        services,
+        supplement: (v.supplement ?? []).map((s) => resolve(s)),
+      };
+      const { origin, app } = await loadResources(source);
+      template.services = services;
+      template.app = { app_id: app.app_id, display_name: app.display_name };
+      const credentialsFile = join(
+        dirname(source.resource),
+        "service-credentials.json",
+      );
+      const keys = services.update
+        ? (await readPrivate(credentialsFile)).version_credentials
+        : [];
+      if (services.update) {
+        template.update.base_url = origin + "/tools/version-control/v1";
+        template.update.credentials_file = credentialsFile;
+      }
+      if (services.telemetry)
+        template.telemetry.url = origin + "/apps/" + app.app_id + "/v1/track";
+      if (app.release_streams.length)
+        template.targets = app.release_streams.map((s) => ({
+          platform: s.platform,
+          arch: s.architecture,
+          channel: s.channel,
+          app_version: "",
+          update_code: services.update ? s.code : "",
+          runtime_credential_id:
+            keys.find(
+              (k) =>
+                k.role === "runtime" &&
+                k.app_id === app.app_id &&
+                k.codes.length === 1 &&
+                k.codes[0] === s.code,
+            )?.credential_id ?? "",
+        }));
+      for (const target of template.targets)
+        target.app_version = await projectVersion(
+          source.project,
+          target.platform,
+        );
+    }
+    const file = await createIntake(template, "integration-input.json");
+    if (source)
+      await writePrivate(join(dirname(file), "onboarding-source.json"), source);
     print(
       JSON.stringify({
         status: "input-created",
         file,
+        ...(source
+          ? fieldFeedback(template, validateConfirmation(template))
+          : {}),
         contains_credentials: false,
       }),
     );
@@ -376,7 +471,13 @@ export async function runConfirmation(argv, { print = console.log } = {}) {
     input = await readPrivate(file);
   const fields = validateConfirmation(input);
   if (fields.length) {
-    print(JSON.stringify({ status: "needs-input", fields, cloud_requests: 0 }));
+    print(
+      JSON.stringify({
+        status: "needs-input",
+        ...fieldFeedback(input, fields),
+        cloud_requests: 0,
+      }),
+    );
     return;
   }
   let credentials = [];
