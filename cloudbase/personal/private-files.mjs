@@ -99,15 +99,57 @@ export async function createIntake(template, fileName = "resource-input.json") {
     ["resource-input.json", "integration-input.json"].includes(fileName),
     "PRIVATE_FILE_REQUIRED",
   );
-  const folder = join(privateRoot(), randomUUID());
-  await noLinks(folder);
-  await mkdir(folder, { recursive: true, mode: 0o700 });
-  if (process.platform === "win32") windowsAcl(folder, "set");
-  else await chmod(folder, 0o700);
-  await assertPrivate(folder, { directory: true });
+  const folder = await createPrivateFolder(randomUUID());
   const file = join(folder, fileName);
   await writePrivate(file, template);
   return file;
+}
+async function createPrivateFolder(name) {
+  const folder = join(privateRoot(), name);
+  await noLinks(folder);
+  await mkdir(privateRoot(), { recursive: true, mode: 0o700 });
+  try {
+    await mkdir(folder, { mode: 0o700 });
+    if (process.platform === "win32") windowsAcl(folder, "set");
+    else await chmod(folder, 0o700);
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+  }
+  await assertPrivate(folder, { directory: true });
+  return folder;
+}
+
+const prepaidBindingFile = () =>
+  join(privateRoot(), "billing", "shanghai-personal.json");
+
+export async function matchesPrepaidEnvironment(envId, region) {
+  if (region !== "ap-shanghai") return false;
+  try {
+    const binding = await readPrivate(prepaidBindingFile());
+    return binding?.env_id === envId && binding.region === region;
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+// Provisioned locally by the owner, outside the per-application input and install tree.
+export async function bindPrepaidEnvironment(envId) {
+  check(
+    typeof envId === "string" && /^[a-z0-9][a-z0-9-]{0,127}$/.test(envId),
+    "INVALID_ENVIRONMENT",
+  );
+  const region = "ap-shanghai";
+  await createPrivateFolder("billing");
+  try {
+    await writePrivate(prepaidBindingFile(), { env_id: envId, region });
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+  }
+  check(
+    await matchesPrepaidEnvironment(envId, region),
+    "PREPAID_BINDING_CONFLICT",
+  );
 }
 export async function writePrivate(path, value) {
   return writePrivateBytes(path, JSON.stringify(value, null, 2) + "\n");

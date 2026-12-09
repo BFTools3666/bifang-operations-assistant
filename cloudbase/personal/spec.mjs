@@ -11,7 +11,11 @@ import {
 import { validateAppLabelCoverage } from "../app-labels.mjs";
 import { createSourceZip } from "../deploy-operations-dashboard-code.mjs";
 import { check, noLinks } from "./private-files.mjs";
-import { DASHBOARD_LABEL_MARKER, extendShared } from "./shared.mjs";
+import {
+  DASHBOARD_LABEL_MARKER,
+  VERSION_RESOURCE_MARKER,
+  extendShared,
+} from "./shared.mjs";
 
 const require = createRequire(import.meta.url);
 const {
@@ -277,7 +281,7 @@ function credentialConfig(v, secrets) {
       secrets.version_credentials.length === expected.length,
     "INVALID_SERVICE_SECRETS",
   );
-  const masks = { runtime: 1, managementRead: 18, managementWrite: 36 };
+  const masks = { runtime: 1, managementRead: 2, managementWrite: 4 };
   const appIds = v.apps.map((a) => a.appId),
     codes = v.apps.flatMap((a) => a.releaseStreams.map((s) => s.code));
   const items = secrets.version_credentials.map((c, i) => {
@@ -390,6 +394,7 @@ export async function buildSpec(
           apps: v.registry.apps.map((app) => ({ ...app, release_streams: [] })),
         }
       : v.registry,
+    { includeAds: false },
   );
   const labels = Object.fromEntries(
     v.input.applications.map((a) => [a.app_id, a.display_name]),
@@ -449,8 +454,13 @@ export async function buildSpec(
       },
       Code: { ZipFile: zip.toString("base64") },
     };
+    const descriptionPrefix = {
+      dashboard: DASHBOARD_LABEL_MARKER,
+      update: VERSION_RESOURCE_MARKER,
+      telemetry: "personal-onboarding:",
+    };
     payload.Description =
-      (kind === "dashboard" ? DASHBOARD_LABEL_MARKER : "personal-onboarding:") +
+      descriptionPrefix[kind] +
       hash([zip.toString("base64"), payload.Environment]).slice(0, 40);
     functions.push({ name: fn.name, payload });
   }
@@ -479,17 +489,6 @@ export async function buildSpec(
               code: 1,
               version_sort_key: -1,
               updated_at: -1,
-              _id: -1,
-            }),
-          ],
-        },
-        {
-          name: "ads_" + suffix,
-          indexes: [
-            index("ads_created", {
-              doc_type: 1,
-              app_code: 1,
-              created_at: -1,
               _id: -1,
             }),
           ],

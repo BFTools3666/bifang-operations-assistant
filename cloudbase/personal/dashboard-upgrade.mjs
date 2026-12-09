@@ -13,7 +13,12 @@ import {
 } from "./private-files.mjs";
 import { sourceBundle, validateAccessInput, hash } from "./spec.mjs";
 import { createPersonalApi, costPreflight } from "./cloud.mjs";
-import { variables, DASHBOARD_LABEL_MARKER } from "./shared.mjs";
+import {
+  variables,
+  DASHBOARD_LABEL_MARKER,
+  VERSION_RESOURCE_MARKER,
+  supportsVersionOnlyResources,
+} from "./shared.mjs";
 import {
   createDashboardApplicationMapping,
   validateRegistry,
@@ -50,9 +55,12 @@ export function upgradeSettings(
         fn.Status === "Active" &&
         fn.Handler === "index.main" &&
         fn.Runtime === "Nodejs20.19" &&
-        /^personal-onboarding:(?:labels-v1:)?[a-f0-9]{40}$/.test(
-          fn.Description,
-        ),
+        (/^personal-onboarding:[a-f0-9]{40}$/.test(fn.Description) ||
+          (fn === version
+            ? supportsVersionOnlyResources(fn)
+            : /^personal-onboarding:labels-v1:[a-f0-9]{40}$/.test(
+                fn.Description,
+              ))),
       "PERSONAL_FUNCTION_BASELINE_REQUIRED",
     );
   }
@@ -225,6 +233,8 @@ export async function prepare(
       "cloudbase/functions/" + dir,
       material.labels,
     );
+    if (fn === version && !supportsVersionOnlyResources(fn))
+      settings.Description = VERSION_RESOURCE_MARKER + hash(zip).slice(0, 40);
     const path = join(folder, dir + "-" + runId + ".zip");
     await writePrivateBytes(path, zip);
     functions.push({

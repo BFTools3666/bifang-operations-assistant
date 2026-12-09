@@ -40,7 +40,7 @@
       "title": "查看套餐、到期日和资源点",
       "entry": "https://tcb.cloud.tencent.com/dev#/select-env",
       "where": "选本次环境 → 环境总览的套餐详情查看套餐名称、有效期；到套餐用量查看本账期资源点用量与配额",
-      "result": "核对是否为免费体验版、到期日及本账期已用/总点数。助手已有只读结果时直接复用。",
+      "result": "核对实际套餐、到期日、本账期已用/总点数，以及自动续费和超限扣费都已关闭。助手已有只读结果时直接复用。",
       "source": "https://cloud.tencent.com/document/product/876/46895"
     },
     "user": {

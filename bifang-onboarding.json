@@ -5,7 +5,7 @@
   "sourceBranch": "codex/personal-cloudbase",
   "skill": {
     "name": "bifang-public-services-onboarding",
-    "version": "3.0.0-personal.33",
+    "version": "3.0.0-personal.35",
     "path": "skills/bifang-public-services-onboarding"
   },
   "workflowTool": "cloudbase/personal/onboarding.mjs",
@@ -138,6 +138,7 @@
     "required": true,
     "enforcedBy": "skill-conversation-private-file-and-read-only-access-check",
     "question": "你是否已经在自己的腾讯云账号下创建好了 CloudBase 免费体验版环境？",
+    "boundEnvironment": "Reuse the confirmed Shanghai environment without the free-trial prompt. Gate one and gate two allow baas_personal only for the exact locally bound env_id in ap-shanghai. Require PREPAYMENT, IsAutoRenew=false and EnableOverrun=false.",
     "options": ["已创建", "尚未创建", "不确定"],
     "requiresExplicitAnswer": true,
     "onCreated": "environment-substep-only; prepare-cam-policy-and-private-credentials",
@@ -417,6 +418,10 @@
     "question": "请选择自己手动创建、助手按清单自动创建并检查，或已有资源仅检查。",
     "options": ["手动创建", "自动创建并检查", "已有资源仅检查"],
     "onAllCreated": "skip-writes; verify-existing-resources-before-pass",
+    "newUpdateCollections": [
+      "versions_<normalized_app_id>",
+      "audit_<normalized_app_id>"
+    ],
     "resourceScope": {
       "field": "resource_scope",
       "update": ["update"],
@@ -444,7 +449,7 @@
       "applyRequires": [
         "specific-cloud-write-authorization",
         "expected-plan-sha256",
-        "fresh-free-preflight"
+        "fresh-environment-billing-preflight"
       ],
       "verification": "control-plane-readback; no-live-http-gui-exe-test",
       "existingResourcePolicy": "preserve-matching; explicitly-reviewed-shared-configuration-extension; no-delete-or-code-replacement",
@@ -472,7 +477,7 @@
       "read-only-verify"
     ],
     "automaticFlow": [
-      "concrete-plan-and-fresh-free-preflight",
+      "concrete-plan-and-fresh-environment-billing-preflight",
       "reuse-specific-plan-authorization",
       "apply-with-expected-plan",
       "per-resource-and-final-readback"

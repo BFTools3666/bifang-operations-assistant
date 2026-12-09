@@ -157,7 +157,7 @@ function createFixture(options = {}) {
   let adId = 8_001_178_408_904_765_440n;
   let auditId = 0;
   const handler = createHandler({
-    applications: APPLICATIONS,
+    applications: options.applications ?? APPLICATIONS,
     credentials: CREDENTIAL_CONFIG,
     repository,
     rateLimiter:
@@ -330,7 +330,7 @@ test("credential config is versioned, base64 encoded, exact, and app bound", () 
     },
     {
       ...compact,
-      credentials: [[...compact.credentials[0].slice(0, 5), 2]],
+      credentials: [[...compact.credentials[0].slice(0, 5), 6]],
     },
   ]) {
     assert.equal(parseCredentials(invalid, [APP_ID, OTHER_APP_ID]), null);
@@ -363,6 +363,8 @@ test("credentials accept only exact role bundles and runtime binds one code", ()
   }
 
   for (const scopes of [
+    ["versions:read"],
+    ["versions:write"],
     ["versions:read", "ads:read"],
     ["versions:write", "ads:write"],
   ]) {
@@ -374,12 +376,10 @@ test("credentials accept only exact role bundles and runtime binds one code", ()
   for (const scopes of [
     ["ads:show"],
     ["versions:check", "versions:read"],
-    ["versions:read"],
     ["ads:read"],
     ["versions:read", "versions:write"],
     ["versions:read", "ads:read", "versions:check"],
     ["versions:read", "ads:read", "ads:read"],
-    ["versions:write"],
     ["ads:write"],
     ["versions:write", "ads:write", "ads:show"],
     [
@@ -898,6 +898,19 @@ test("unexpected repository failures do not log bodies, headers, or secrets", as
 test("application resources are exact and keep every app in separate collections", () => {
   const encoded = JSON.stringify(JSON.stringify(APPLICATIONS));
   assert.deepEqual(parseApplicationResources(encoded), APPLICATIONS);
+  const { adCollection, ...withoutAds } = APPLICATIONS[0];
+  assert.deepEqual(parseApplicationResources([withoutAds, APPLICATIONS[1]]), [
+    withoutAds,
+    APPLICATIONS[1],
+  ]);
+  assert.equal(
+    parseApplicationResources([{ ...withoutAds, auditCollection: undefined }]),
+    null,
+  );
+  assert.equal(
+    parseApplicationResources([{ ...withoutAds, adCollection: null }]),
+    null,
+  );
   assert.equal(
     parseApplicationResources([
       { ...APPLICATIONS[0], adCollection: APPLICATIONS[0].versionCollection },
@@ -924,6 +937,41 @@ test("application resources are exact and keep every app in separate collections
       },
     ]),
     null,
+  );
+});
+
+test("an application without an ad mapping serves versions and rejects every ad route before storage", async () => {
+  const { adCollection, ...withoutAds } = APPLICATIONS[0];
+  const { handler, repository } = createFixture({
+    applications: [withoutAds, APPLICATIONS[1]],
+  });
+  const list = BASE_PATH + "/app/" + CODE + "/ads";
+  for (const [method, path] of [
+    ["GET", list],
+    ["POST", list],
+    ["GET", list + "/show"],
+    ["GET", BASE_PATH + "/app/ads/123"],
+    ["PUT", list + "/123"],
+    ["DELETE", list + "/123"],
+  ])
+    assert.equal((await invoke(handler, method, path)).statusCode, 404);
+  assert.equal(
+    (
+      await invoke(handler, "POST", BASE_PATH + "/versions", {
+        body: versionWrite(),
+      })
+    ).statusCode,
+    200,
+  );
+  assert.equal(repository.snapshot(APP_ID).audit.length, 1);
+  assert.equal(
+    (
+      await invoke(handler, "GET", BASE_PATH + "/versions/" + CODE + "/1", {
+        key: RUNTIME_KEY,
+        secret: RUNTIME_SECRET,
+      })
+    ).statusCode,
+    200,
   );
 });
 

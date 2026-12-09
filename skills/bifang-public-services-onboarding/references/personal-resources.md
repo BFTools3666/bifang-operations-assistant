@@ -12,12 +12,12 @@
 
 复用已明确选择，不擅自替客户决定。先展示清单再选择方式；选择前不得执行云写入。
 
-| 选择                  | 执行方式                                                                                                                      | 通过条件                                                      |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| 客户手动创建          | 给完整操作步骤、精确名称/配置、私有函数 ZIP 与配置文件；等待客户明确告知完成，再只读核验                                      | 本次必需资源全部读回匹配；“我建好了”只触发检查，不直接通过    |
-| 助手自动创建          | 复用第一门禁凭据，补好应用参数，plan 展示精确目标及最新免费预检；按覆盖该计划的明确授权 apply，逐项创建和读回，再核对完整清单 | 缺少项已创建且读回通过，已有项有核验依据，无未解决缺项/冲突   |
-| 已全部创建，仅检查    | 跳过所有创建动作，用现有材料和凭据只读检查资源清单                                                                            | 检查通过才进入第三门禁；不能仅凭客户声明或旧 skipped 状态通过 |
-| 未选择/资源状态不确定 | 可准备本地材料并做已说明的限定只读盘点；不创建、不替用户选择                                                                  | 等待明确方式或解决未知项                                      |
+| 选择                  | 执行方式                                                                                                                            | 通过条件                                                      |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| 客户手动创建          | 给完整操作步骤、精确名称/配置、私有函数 ZIP 与配置文件；等待客户明确告知完成，再只读核验                                            | 本次必需资源全部读回匹配；“我建好了”只触发检查，不直接通过    |
+| 助手自动创建          | 复用第一门禁凭据，补好应用参数，plan 展示精确目标及最新套餐与额度预检；按覆盖该计划的明确授权 apply，逐项创建和读回，再核对完整清单 | 缺少项已创建且读回通过，已有项有核验依据，无未解决缺项/冲突   |
+| 已全部创建，仅检查    | 跳过所有创建动作，用现有材料和凭据只读检查资源清单                                                                                  | 检查通过才进入第三门禁；不能仅凭客户声明或旧 skipped 状态通过 |
+| 未选择/资源状态不确定 | 可准备本地材料并做已说明的限定只读盘点；不创建、不替用户选择                                                                        | 等待明确方式或解决未知项                                      |
 
 选择“自动创建”在**已展示相同精确目标与最新预检**的前提下就是该计划的创建授权，直接复用，不再重复问“是否开始”。若选择时只有概览、尚无真实目标/预检，先把计划做完整再让客户确认一次具体计划；目标扩大或实质变化重新确认受影响项。第一门禁拿到密钥不等于自动创建授权。
 
@@ -29,15 +29,15 @@
 
 这是本次资源准备采用的已有实现基线，不引入公司授权中心。源码位于规范仓库；技能独立分发后如没有源码，先取得用户指定的个人分支可信副本并核对版本，不从远端默认分支或客户机器上的旧同名 Skill 猜测。
 
-| 服务     | 源码目录                                       | 函数和 HTTP 路由                                                     | 数据及其他依赖                                                                                                                    |
-| -------- | ---------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| 统计     | `cloudbase/functions/telemetry/`               | 每个应用一个 `telemetry-<app_id>`；`/apps/<app_id>/v1/track`         | `telemetry_<normalized_app_id>`，ADMINONLY；不创建额外索引                                                                        |
-| 更新     | `cloudbase/functions/application-version-api/` | 共享 `application-version-api`；`/tools/version-control/v1`          | 每应用 `versions_<normalized_app_id>`、`ads_<normalized_app_id>`、`audit_<normalized_app_id>`，均 ADMINONLY；发布流映射与服务鉴权 |
-| 统计大屏 | `cloudbase/functions/operations-dashboard/`    | 共享 `operations-dashboard-api`；`/dashboard` 与 `/admin/v1/metrics` | 函数自带 `public/` 页面，无独立站点托管；读取应用统计及版本集合，应用映射、中文名称、登录与管理接口鉴权                           |
+| 服务     | 源码目录                                       | 函数和 HTTP 路由                                                     | 数据及其他依赖                                                                                          |
+| -------- | ---------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| 统计     | `cloudbase/functions/telemetry/`               | 每个应用一个 `telemetry-<app_id>`；`/apps/<app_id>/v1/track`         | `telemetry_<normalized_app_id>`，ADMINONLY；不创建额外索引                                              |
+| 更新     | `cloudbase/functions/application-version-api/` | 共享 `application-version-api`；`/tools/version-control/v1`          | 每应用 `versions_<normalized_app_id>`、`audit_<normalized_app_id>`，均 ADMINONLY；发布流映射与服务鉴权  |
+| 统计大屏 | `cloudbase/functions/operations-dashboard/`    | 共享 `operations-dashboard-api`；`/dashboard` 与 `/admin/v1/metrics` | 函数自带 `public/` 页面，无独立站点托管；读取应用统计及版本集合，应用映射、中文名称、登录与管理接口鉴权 |
 
 `normalized_app_id` 是 app_id 中所有 `-` 换成 `_`。当前基线使用 **PostgreSQL + 官方 pgdoc Document 插件**，集合 API 由 PostgreSQL 承载。默认与状态识别、插件手动/自动启用、共存旧库阻断及三类函数适配统一见 [PostgreSQL 适配](postgresql.md)。不能删除环境、切换数据库、创建第二个免费环境或将 MySQL 当本基线。
 
-本基线的“更新函数”是仓库现存 application-version 服务，含管理、广告和审计能力，不是外部 Updater 服务。第三门禁按本工具实际部署源码确认版本检查运行时合同；其他既有合同须先核验适配。现有解析器强制要求三种集合映射；如按原源码部署，三种集合及必要索引都须纳入，广告可保持空且不接入客户端 UI。若客户只允许纯更新集合，必须另行裁剪并测试服务，不能悄悄少建依赖。
+新应用的版本服务使用版本和审计两个集合，版本写入与审计记录在同一事务内完成。手动材料、自动计划和验收均只列这两个更新集合及其索引。新应用的凭据只授予对应的版本权限。历史应用若已配置广告，升级或增量接入时保留原集合、映射和权限。第三门禁按实际部署的版本函数核对更新检查合同。
 
 更新文件存放在外部地址，CloudBase 不存储或代理安装包。这里仍需要数据库保存日活及版本元数据。“不存安装包”不等于“没有数据库”。盘点大屏时单列「版本管理」实际状态。本版资源包已包含页面和服务端处理程序。新环境同时创建大屏与更新服务时工具会写入绑定摘要。旧环境按[安装与升级](dashboard-install.md)复用资源、补齐代码及配置。已有集成版本复用现有大屏地址和登录，按[大屏自助发布](personal-release-management.md#大屏自助发布)核对；仅统计项目将版本管理记为不适用。默认域名的浏览器中间页、有效期和免费套餐限制必须作为大屏可用性待验项，不承诺域名打开就可正常使用。
 
@@ -49,8 +49,8 @@
 - 路由使用所选环境的真实 HTTPS origin，目标为上述函数，路径透传开启。网关鉴权开关与函数内鉴权分开；现有配置 `enableAuth=false` 不代表版本管理接口或大屏允许匿名访问。
 - 新应用通道无既有约定时默认 `stable`；平台和架构从实际目标项目读取，不把开发机器架构当发行架构。
 - 统计固定使用 daily_active。服务端写入接收时间加 30 天的到期标记，记录可能保存超过 30 天。
-- 版本索引：`doc_type + code + created_at(desc) + _id(desc)`、`doc_type + code + version_sort_key(desc) + updated_at(desc) + _id(desc)`；广告索引 `doc_type + app_code + created_at(desc) + _id(desc)`；审计索引 `occurred_at(desc)`。部署计划必须转成实际有序索引键，不把这段说明字符串当 API JSON。
-- 现有配置的路由 QPS 值是旧实现参数，不代表免费套餐已授予限频能力。先核对当时免费套餐能力和 API；需要付费的限频/安全域名能力不得照抄启用，也不把缺少网关限频隐瞒为具有保护。
+- 版本索引：`doc_type + code + created_at(desc) + _id(desc)`、`doc_type + code + version_sort_key(desc) + updated_at(desc) + _id(desc)`；审计索引 `occurred_at(desc)`。部署计划必须转成实际有序索引键，不把这段说明字符串当 API JSON。
+- 现有配置的路由 QPS 值是旧实现参数，不代表免费套餐已授予限频能力。先核对目标套餐能力和 API；需要付费的限频/安全域名能力不得照抄启用，也不把缺少网关限频隐瞒为具有保护。
 - APP_ID、发布流 code、中文名称优先从当前项目与已有登记读取。没有可靠依据时，在对话列 key 收取真实产品值，由助手回写，不复制本仓库已登记的其他应用。
 
 ### 函数环境变量：全部由输入和本地生成结果派生
@@ -62,7 +62,7 @@
 | 统计 | `TRACK_PATH`                          | 派生上报路径                                                                                                                                  |
 | 更新 | `CLOUDBASE_ENV_ID`                    | 本次选定环境                                                                                                                                  |
 | 更新 | `APPLICATION_VERSION_API_PATH`        | `/tools/version-control/v1`                                                                                                                   |
-| 更新 | `APPLICATION_VERSION_APPS_JSON`       | 目标应用及三类集合映射                                                                                                                        |
+| 更新 | `APPLICATION_VERSION_APPS_JSON`       | 新应用的版本和审计集合映射                                                                                                                    |
 | 更新 | `APPLICATION_VERSION_CREDENTIALS_B64` | 仅含凭据校验摘要与应用/发布流/权限绑定的配置                                                                                                  |
 | 大屏 | `CLOUDBASE_ENV_ID`                    | 同一个选定环境                                                                                                                                |
 | 大屏 | `DASHBOARD_APPS_JSON`                 | 本次明确目标应用的 compact schema v2 映射；已有共享函数仅按明确的 extend 计划追加映射                                                         |
@@ -120,7 +120,7 @@
 | `applications[].release_streams[].code`                          | 每个 app/platform/architecture/channel 独立且全局唯一，1～50 字符，字符规则同 APP_ID；可自动提出有效值，超长不能直接截断造成冲突                  |
 | `existing_resource_overrides`                                    | 固定空数组 []。非标准资源的自动合并适配待补；非空停止，不尝试猜测映射或覆盖现有资源                                                               |
 | `existing_service_credentials_file`                              | 固定空字符串。已有其他服务凭据导入适配待补；非空停止。重试本工具的同一任务时，自动读取该任务目录的 `service-credentials.json`，不用客户填写该字段 |
-| `acknowledge_zero_cost_only`                                     | 固定 true；false 不授权付费，只暂停当前免费流程                                                                                                   |
+| `acknowledge_zero_cost_only`                                     | 固定 true；false 不授权付费，只暂停本次接入                                                                                                       |
 
 新环境 ID 和用户凭据不会自动存在；除此之外能自动取值或生成的字段不交给客户重填。应用数组仅含本次明确范围，不能照抄仓库 apps.json 中的产品。发布流为空时不能把更新函数声明为已有可用发布目标；仅盘点共享空服务可记录空映射，但实际部署须满足源码非空约束。
 
@@ -158,7 +158,7 @@
 这是本地原值保管格式，不直接上传为函数配置。binding 由环境、地域、隔离应用登记和资源范围的 SHA-256 自动绑定，输入实质变化后不继续复用旧计划或跨目标使用凭据。role 只接受 runtime、managementRead、managementWrite，权限按下列固定规则派生；credential_id 唯一且满足现有 auth.js 校验，runtime 的 codes 恰好一项。每个应用独立生成管理身份并绑定该应用全部有效 code，不跨应用复用。部署时在本地派生现有解析器接受的 schema v2 紧凑摘要配置，再校验总量。已有其他服务凭据的导入/合并待补，不伪装为已支持。
 
 - 版本运行时：每个发布流独立 app_key/app_secret，32 字节随机值编码为无填充 base64url，scope 仅 `versions:check`，绑定准确 app_id 和唯一 code。
-- 版本管理：按现有源码的权限包分别生成只读 `versions:read ads:read` 和写入 `versions:write ads:write` 凭据，不能混成运行时凭据。这些是该服务的业务权限，和 CAM 策略无关。
+- 版本管理：新应用的管理读凭据只授予 `versions:read`，管理写凭据只授予 `versions:write`。两者与运行时凭据分开，均属于版本服务业务权限。共享函数中既有凭据沿用原权限。
 - 大屏：分别生成 `CLOUDBASE_METRICS_TOKEN` 与 `DASHBOARD_ACCESS_TOKEN`，各 32 字节随机值编码为无填充 base64url，二者不同；满足现有解析器 32～256 UTF-8 字节要求。
 - 函数端只保存源码所需校验摘要；客户端只能在后续已确定协议和授权内得到必要的运行时凭据。管理凭据永不进入业务客户端。
 - 已有共享函数不因“本次新增应用”自动轮换、覆盖或删除其他应用凭据、映射及现有口令。明确扩展时按共享增量规范只追加新应用配置和独立凭据；不能取得安全合并所需状态时停止该共享资源修改。
@@ -168,9 +168,9 @@
 
 本流程涉及客户操作云端时，在当次提示逐项展开[官方页面指引](../assets/console-guides.json)中适用的 postgres、collections、indexes、functionCreate、functionCode、functionConfig、domain、routes：给可点击入口、页面内位置、目标字段或操作和完成标志。
 
-1. 在第一门禁同一私有文件补全应用/发布流及本次需准备的资源；`validate` 本地校验，`plan` 只读检查免费条件、已有资源、默认域名和精确差异。已有同名不同归属/配置立即停止，不让客户覆盖。此时不写入云端。
+1. 在第一门禁同一私有文件补全应用/发布流及本次需准备的资源；`validate` 本地校验，`plan` 只读检查套餐与额度、已有资源、默认域名和精确差异。已有同名不同归属/配置立即停止，不让客户覆盖。此时不写入云端。
 2. 运行 `npm run cloudbase:personal:prepare -- --file <同一实际路径>`，离线生成私有函数 ZIP、`manual-resources-<标识>.json` 和服务凭据文件。正文交付每个实际文件链接、对应函数及非敏感设置；含鉴权配置的环境变量仅在私有材料中，不能展示原值或摘要。不能把仓库原始公司登记部署包交给客户。
-3. 客户打开 [CloudBase 控制台](https://console.cloud.tencent.com/tcb)，选择确认过的环境与地域。先查看 PostgreSQL 管理 → Document 编辑器；插件缺失按 [PostgreSQL 规则](postgresql.md) 手动启用，出现旧库清空/升级/费用提示停止。进入 Document 编辑器，按材料 `collections` 创建缺少集合，权限设 ADMINONLY，再逐项建立材料中的精确索引（名称、按顺序的 key、升降序、普通索引属性），不能省略 ads/audit 依赖；已有项保持。
+3. 客户打开 [CloudBase 控制台](https://console.cloud.tencent.com/tcb)，选择确认过的环境与地域。先查看 PostgreSQL 管理 → Document 编辑器；插件缺失按 [PostgreSQL 规则](postgresql.md) 手动启用，出现旧库清空/升级/费用提示停止。进入 Document 编辑器，按材料 `collections` 创建缺少集合，权限设 ADMINONLY，再逐项建立材料中的精确索引（名称、按顺序的 key、升降序、普通索引属性）。新应用的更新资源仅包括版本、审计集合及其索引。
 4. 进入该环境云函数，按材料 `functions[].settings` 创建缺少函数：精确 FunctionName、Event、Nodejs20.19、index.main、256MB、3 秒、TCB_QcsRole 和依赖安装。上传对应 `zip_file`，ZIP 根部已有 index.js/package.json；不要再多包目录或上传 CAM 密钥。复制该函数的完整环境变量及 Description 部署标记，等待状态 Active。材料内的 CodeSource 是 API 描述，控制台选择 ZIP 上传；不让客户填 CAM SecretId/SecretKey 到函数配置。
 5. 打开该环境 HTTP 访问服务，复用已启用的免费默认域名；按 `routes` 建立对应 SCF 目标、完整路径、Enable=true、EnablePathTransmission=true、EnableAuth=false。函数内部保留更新/大屏鉴权；不另建 API 网关、独立静态托管、域名、证书或安装包存储。免费默认域名未就绪时让客户按控制台零费用入口启用；出现费用停止。
 6. 大屏页面已在 operations-dashboard-api ZIP 的 public 目录内，随函数部署，不另购网站资源。本阶段不发布版本、不上传安装包、不写模拟统计或业务记录。
@@ -206,12 +206,12 @@
 | 完成检查     | `npm run cloudbase:personal:verify -- --file <同一实际路径>`                                   | 只读检查计划内全部资源；缺少/冲突失败，不自动创建；返回 resources-control-plane-verified                  |
 | 本地校验     | `npm run cloudbase:personal:validate -- --file <实际绝对路径>`                                 | 不联网；检查路径、访问权限、JSON 和字段，成功输出 input-valid，凭据只标存在且未验证                       |
 | 预检计划     | `npm run cloudbase:personal:plan -- --file <同一路径>`                                         | 只读管理 API；本地生成/复用独立 service-credentials.json，输出目标、动作、费用、保留项和 materials_sha256 |
-| 授权后创建   | `npm run cloudbase:personal:apply -- --file <同一路径> --expected-plan <本次materials_sha256>` | 重新预检，要求计划未变；仅允许计划内精确 API/payload，每次写前复查免费状态，逐项创建并读回                |
+| 授权后创建   | `npm run cloudbase:personal:apply -- --file <同一路径> --expected-plan <本次materials_sha256>` | 重新预检，要求计划未变；仅允许计划内精确 API/payload，每次写前复查套餐及扣费开关，逐项创建并读回          |
 
 占位符由助手用本次实际输出替换，路径有空格加引号。不得在参数里放密钥，不让客户猜摘要。展示计划后等待/复用针对具体目标的云写入授权，拿到摘要本身不是授权。工具不是对话门禁引擎，第一门禁及授权记录由 Skill 负责。
 
-- 仅支持已存在的免费体验 PostgreSQL 环境、官方 pgdoc 插件和已启用默认域名。插件缺失可在第二门禁计划内启用，第一门禁不启用；已有旧文档库或部分安装则停止，不迁移或清空。默认域名从管理 API 读取，不拼接、不购买、不自动创建。若 HTTP 服务尚未启用，报 DEFAULT_DOMAIN_NOT_READY，指导客户在目标环境控制台按零元边界完成后重跑；不能凭空宣称可创建或可生产使用。
-- 只接受正常 baas_trial、未到期、未开自动续费/超限、无付费附加包、免费用量未耗尽且无额外扣费的管理证据。任何字段无法证实就停止，不以缺省值放行。此检查无法预测后续流量和续期，不是永久免费承诺。
+- 仅支持符合第一门禁套餐条件的现有 PostgreSQL 环境、官方 pgdoc 插件和已启用默认域名。插件缺失可在第二门禁计划内启用，第一门禁不启用；已有旧文档库或部分安装则停止，不迁移或清空。默认域名从管理 API 读取，不拼接、不购买、不自动创建。若 HTTP 服务尚未启用，报 DEFAULT_DOMAIN_NOT_READY，指导客户在目标环境控制台按零元边界完成后重跑；不能凭空宣称可创建或可生产使用。
+- 正常套餐默认须为 `baas_trial`。仅当目标环境 ID 和 `ap-shanghai` 同时匹配本机私有绑定时才接受已购 `baas_personal`。计划、核验和每次自动写入前都读取实际套餐，要求预付费、未到期、自动续费与超限扣费均明确关闭、无附加包、当期套餐额度仍有剩余且无额外扣费。任何字段无法证实就停止，不以缺省值放行。此检查无法预测后续流量和续期，不是永久免费承诺。
 - `created` 表示客户声明该服务已存在；工具跳过该服务创建分支，但声明本身不等于核验通过，须按“已有资源与核验边界”检查。只建了函数但缺少依赖时标 missing：工具会保留与本任务已有凭据、映射和部署标记一致的函数，补缺少依赖。其他部署器建的同名函数不自动覆盖，停止并补适配；不把三项服务状态当任意资源迁移器。
 - 集合创建时同时设置 ADMINONLY；索引仅补缺少项，保留等价已有索引，名称相同但结构不同停止。函数以确定性 ZIP 上传，依赖由平台按 package.json 安装；不上传 node_modules、仓库状态、CAM key 或其他客户文件。路由不附带收费 QPS/安全域名能力。
 - 函数读回核对 Active、目标、运行时、入口、内存、超时、部署标记和环境变量；部署标记用于本任务材料一致性判断，不冒充远端代码内容校验或运行时测试。集合核对 ACL、完整索引；路由核对目标及开关。写后有限轮询；失败不自动重试写请求。
@@ -226,7 +226,7 @@
 | API                                                               | 实际用途与参数                                                                                                                                                                                                                   |
 | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | TCB DescribeEnvs / DescribeBillingInfo / DescribeEnvAccountCircle | EnvId；核对环境、数据库类型、免费套餐与计费周期                                                                                                                                                                                  |
-| TCB DescribeBaasPackageList                                       | PaymentChannel=qcloud，PackageTypeList=default,vip,basic,trial；读取当前免费配额                                                                                                                                                 |
+| TCB DescribeBaasPackageList                                       | PaymentChannel=qcloud，PackageTypeList=default,vip,basic,trial；按环境实际套餐读取配额                                                                                                                                           |
 | TCB DescribeCreditsUsage                                          | EnvId、StartDate、EndDate；读取实际周期用量                                                                                                                                                                                      |
 | TCB DescribeHTTPServiceRoute                                      | EnvId、Limit、Offset；完整读取域名和对应路由，定位真实已启用默认域名                                                                                                                                                             |
 | SCF ListFunctions / GetFunction                                   | Namespace=EnvId；分页列表，或 FunctionName、ShowCode=FALSE 读回配置                                                                                                                                                              |

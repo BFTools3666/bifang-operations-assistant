@@ -17,8 +17,14 @@ const SCOPE_BUNDLES = Object.freeze({
     new Set(["versions:check"]),
     new Set(["versions:check", "ads:show"]),
   ],
-  managementRead: [new Set(["versions:read", "ads:read"])],
-  managementWrite: [new Set(["versions:write", "ads:write"])],
+  managementRead: [
+    new Set(["versions:read"]),
+    new Set(["versions:read", "ads:read"]),
+  ],
+  managementWrite: [
+    new Set(["versions:write"]),
+    new Set(["versions:write", "ads:write"]),
+  ],
 });
 const HASH_PATTERN = /^[0-9a-f]{64}$/;
 const BASE64_HASH_PATTERN = /^[A-Za-z0-9+/]{43}=$/;
@@ -26,6 +32,8 @@ const APP_ID_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/;
 const MAX_CREDENTIAL_CONFIGURATION_BASE64_BYTES = 4_096;
 const COMPACT_SCOPE_MASKS = new Map([
   [1, ["versions:check"]],
+  [2, ["versions:read"]],
+  [4, ["versions:write"]],
   [9, ["versions:check", "ads:show"]],
   [18, ["versions:read", "ads:read"]],
   [36, ["versions:write", "ads:write"]],

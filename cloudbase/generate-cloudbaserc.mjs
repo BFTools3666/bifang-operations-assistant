@@ -47,13 +47,16 @@ export function deriveAppResources(appId) {
   };
 }
 
-export function deriveApplicationVersionResources(appId) {
+export function deriveApplicationVersionResources(
+  appId,
+  { includeAds = true } = {},
+) {
   assertDeploymentAppId(appId);
   const normalized = appId.replaceAll("-", "_");
   return {
     appId,
     versionCollection: `versions_${normalized}`,
-    adCollection: `ads_${normalized}`,
+    ...(includeAds && { adCollection: `ads_${normalized}` }),
     auditCollection: `audit_${normalized}`,
   };
 }
@@ -73,7 +76,7 @@ export function createDashboardApplicationMapping(applications) {
   };
 }
 
-export function createCloudBaseConfig(registry) {
+export function createCloudBaseConfig(registry, { includeAds = true } = {}) {
   const applications = validateRegistry(registry);
   const resources = applications.map(({ appId }) => deriveAppResources(appId));
   const dashboardApps = applications.map(({ appId, releaseStreams }) => {
@@ -91,7 +94,9 @@ export function createCloudBaseConfig(registry) {
   });
   const applicationVersionApps = applications
     .filter(({ releaseStreams }) => releaseStreams.length > 0)
-    .map(({ appId }) => deriveApplicationVersionResources(appId));
+    .map(({ appId }) =>
+      deriveApplicationVersionResources(appId, { includeAds }),
+    );
   const dashboardApplicationMapping =
     createDashboardApplicationMapping(dashboardApps);
 

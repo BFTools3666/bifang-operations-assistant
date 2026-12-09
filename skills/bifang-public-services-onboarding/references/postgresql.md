@@ -1,6 +1,6 @@
 # PostgreSQL 资源与运行时适配
 
-核对日期：2026-11-18。个人模式默认 `cloudbase.database_type=postgresql`，使用客户已有免费 PostgreSQL 环境和腾讯云 `pgdoc` Document 插件。仍使用集合 API，但数据由 PostgreSQL 承载；不能据 `.collection()` 推断底层是旧文档数据库。此实现不需要客户提供 PG 密码、连接串、端口或额外数据库实例。
+核对日期：2026-11-18。个人模式默认 `cloudbase.database_type=postgresql`，使用客户已通过套餐检查的 PostgreSQL 环境和腾讯云 `pgdoc` Document 插件。仍使用集合 API，但数据由 PostgreSQL 承载；不能据 `.collection()` 推断底层是旧文档数据库。此实现不需要客户提供 PG 密码、连接串、端口或额外数据库实例。
 
 ## 第一门禁：默认值与只读取证
 
@@ -8,7 +8,7 @@
 
 - init 已填 `postgresql`，不再让客户选择或填写数据库类型。旧文件空值按该默认值验证；旧文件明确填 `document` 时，只在客户已确认 PostgreSQL 后本地更正该非敏感字段，保留其他字段和原凭据，不能重新索要密钥。
 - `DescribeEnvs` 必须返回目标环境唯一的 `PostgreSQL` 条目，读取 `Name`、`InstanceName`、`Region`。不能检查 `Databases[0].InstanceId` 是否以 `tnt-` 开头来判定 PostgreSQL；官方 `Status` 未列出完整枚举，不能把示例整数当状态契约。
-- 免费套餐/账期/额度通过后，`ExecutePGSql` 只执行工具内固定的系统目录 SELECT，确认 SQL 可访问及 `pgdoc` 扩展、schema 是否存在。该查询不读取客户业务数据，不接受客户 SQL、角色或连接串。
+- 目标环境的套餐、账期和额度检查通过后，`ExecutePGSql` 只执行工具内固定的系统目录 SELECT，确认 SQL 可访问及 `pgdoc` 扩展、schema 是否存在。该查询不读取客户业务数据，不接受客户 SQL、角色或连接串。
 - 回执的 `database` 为 `type=postgresql`、`document_api=pgdoc`、`sql_connectivity=verified`、`plugin=ready/missing`。missing 可通过第一门禁，留第二门禁准备；partial、类型不符或无法核验停止。不能用模板默认值代替实际读回。
 - 两份 CAM 策略仍在第一门禁一起关联：检查策略增加 `tcb:ExecutePGSql`，创建策略增加 `tcb:EnablePGDocumentExt`。前者本身有 SQL 写能力；本工具只开放精确固定 SELECT，这不是 CAM 层面的只读权限。后者只在第二门禁具体计划授权后调用。
 

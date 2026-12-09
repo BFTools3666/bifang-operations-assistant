@@ -93,6 +93,9 @@ function createHandler(options = {}) {
     applications?.map(({ appId }) => appId) || [],
   );
   const fixedRepository = options.repository;
+  const appsWithAds = new Set(
+    applications?.filter((app) => app.adCollection).map((app) => app.appId),
+  );
   const repositoryFactory =
     options.repositoryFactory ||
     ((runtimeContext) =>
@@ -143,6 +146,8 @@ function createHandler(options = {}) {
       }
 
       const principal = authenticate(request.headers, credentials);
+      if (route.name.startsWith("ad-") && !appsWithAds.has(principal.appId))
+        throw notFound();
       const sourceIp = extractTrustedSourceIp(event, context);
       const rate = checkRate(
         `${principal.fingerprint}:${sourceIp || "unknown"}:${request.method}:${route.name}`,

@@ -27,7 +27,6 @@ const RESOURCES = [
   {
     appId: APP_B,
     versionCollection: "versions_bifang_screen_recorder",
-    adCollection: "ads_bifang_screen_recorder",
     auditCollection: "audit_bifang_screen_recorder",
   },
 ];
@@ -146,6 +145,32 @@ test("canonical version uniqueness is atomic per code and independent between co
     2,
   );
   assert.equal(database.documents("audit_bifang_mouse_clicker").length, 2);
+});
+
+test("version creation and edits with only version and audit collections remain transactional", async () => {
+  const database = createFakeDatabase();
+  const repository = createRepository(database);
+  const record = versionRecord();
+  await repository.createVersion(
+    APP_B,
+    record,
+    audit("v1", "create", "version", record.id),
+  );
+  const changed = versionRecord({ promptContent: "New release" });
+  await repository.updateVersion(
+    APP_B,
+    record.id,
+    changed,
+    audit("v2", "update", "version", record.id),
+    new Set([record.code]),
+  );
+  assert.deepEqual(await repository.listVersionsForCode(APP_B, record.code), [
+    changed,
+  ]);
+  assert.deepEqual(
+    database.documents(RESOURCES[1].auditCollection).map((row) => row.action),
+    ["create", "update"],
+  );
 });
 
 test("an exhausted CloudBase transaction conflict stays a retryable 409", async () => {

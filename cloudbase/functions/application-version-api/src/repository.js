@@ -28,41 +28,29 @@ function parseApplicationResources(value) {
   }
   const resources = [];
   for (const item of parsed) {
+    if (!isPlainObject(item)) return null;
+    const keys = Object.keys(item).sort().join(",");
     if (
-      !isPlainObject(item) ||
-      Object.keys(item).sort().join(",") !==
-        "adCollection,appId,auditCollection,versionCollection" ||
+      (keys !== "appId,auditCollection,versionCollection" &&
+        keys !== "adCollection,appId,auditCollection,versionCollection") ||
       typeof item.appId !== "string" ||
-      !/^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/.test(item.appId) ||
-      ![item.adCollection, item.auditCollection, item.versionCollection].every(
-        (name) => typeof name === "string" && COLLECTION_PATTERN.test(name),
-      )
+      !/^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/.test(item.appId)
     ) {
       return null;
     }
     const collectionSuffix = item.appId.replaceAll("-", "_");
     if (
       item.versionCollection !== `versions_${collectionSuffix}` ||
-      item.adCollection !== `ads_${collectionSuffix}` ||
+      (Object.hasOwn(item, "adCollection") &&
+        item.adCollection !== `ads_${collectionSuffix}`) ||
       item.auditCollection !== `audit_${collectionSuffix}`
     ) {
       return null;
     }
     resources.push({ ...item });
   }
-  if (
-    new Set(resources.map(({ appId }) => appId)).size !== resources.length ||
-    new Set(
-      resources.flatMap(
-        ({ adCollection, auditCollection, versionCollection }) => [
-          adCollection,
-          auditCollection,
-          versionCollection,
-        ],
-      ),
-    ).size !==
-      resources.length * 3
-  ) {
+  // Collection names use distinct prefixes and an injective app-id suffix.
+  if (new Set(resources.map(({ appId }) => appId)).size !== resources.length) {
     return null;
   }
   return resources;

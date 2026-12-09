@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { check } from "./private-files.mjs";
-import { createDashboardApplicationMapping } from "../generate-cloudbaserc.mjs";
+import {
+  createDashboardApplicationMapping,
+  deriveApplicationVersionResources,
+} from "../generate-cloudbaserc.mjs";
 
 const require = createRequire(import.meta.url);
 const {
@@ -17,6 +20,14 @@ const {
   parseConfiguredAppLabels,
 } = require("../functions/operations-dashboard/src/app-labels.js");
 export const DASHBOARD_LABEL_MARKER = "personal-onboarding:labels-v1:";
+export const VERSION_RESOURCE_MARKER = "personal-onboarding:version-v2:";
+
+export function supportsVersionOnlyResources(fn) {
+  return (
+    fn?.Description?.startsWith(VERSION_RESOURCE_MARKER) &&
+    /^[a-f0-9]{40}$/.test(fn.Description.slice(VERSION_RESOURCE_MARKER.length))
+  );
+}
 export const SHARED_NAMES = [
   "application-version-api",
   "operations-dashboard-api",
@@ -123,6 +134,8 @@ export async function captureShared(api, v) {
         fn.CodeSize >= 0 &&
         typeof fn.Description === "string" &&
         (/^personal-onboarding:[a-f0-9]{40}$/.test(fn.Description) ||
+          (name === "application-version-api" &&
+            supportsVersionOnlyResources(fn)) ||
           (name === "operations-dashboard-api" &&
             fn.Description.startsWith(DASHBOARD_LABEL_MARKER) &&
             /^[a-f0-9]{40}$/.test(
@@ -130,6 +143,11 @@ export async function captureShared(api, v) {
             ))),
       "SHARED_CONTRACT_UNSUPPORTED",
     );
+    if (name === "application-version-api")
+      check(
+        supportsVersionOnlyResources(fn),
+        "SHARED_VERSION_UPGRADE_REQUIRED",
+      );
     functions.push(fn);
   }
   return { schema_version: 1, binding: sharedBinding(v), functions };
@@ -197,6 +215,10 @@ export function extendShared(v, snapshot, newCredentialConfig) {
     "SHARED_SNAPSHOT_TARGET_MISMATCH",
   );
   const [version, dashboard] = snapshot.functions;
+  check(
+    supportsVersionOnlyResources(version),
+    "SHARED_VERSION_UPGRADE_REQUIRED",
+  );
   const oldVersion = variables(version),
     oldDashboard = variables(dashboard);
   const env = v.input.cloudbase.env_id;
@@ -234,15 +256,9 @@ export function extendShared(v, snapshot, newCredentialConfig) {
     ),
     "SHARED_APPLICATION_CONFLICT",
   );
-  const addedApps = newIds.map((appId) => {
-    const suffix = appId.replaceAll("-", "_");
-    return {
-      appId,
-      versionCollection: `versions_${suffix}`,
-      adCollection: `ads_${suffix}`,
-      auditCollection: `audit_${suffix}`,
-    };
-  });
+  const addedApps = newIds.map((appId) =>
+    deriveApplicationVersionResources(appId, { includeAds: false }),
+  );
   const versionApps = [...oldApps, ...addedApps];
   check(
     parseApplicationResources(versionApps)?.length === versionApps.length,

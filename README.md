@@ -2,7 +2,7 @@
 
 个人数据库默认 PostgreSQL，统计、更新和大屏经官方 pgdoc 插件访问；第一门禁自动核验，第二门禁才准备缺失插件。详见 [PostgreSQL 适配与边界](skills/bifang-public-services-onboarding/references/postgresql.md)。
 
-本分支 `codex/personal-cloudbase` 用于个人免费 CloudBase 方案，当前定义五道门禁：确认免费环境并交接 CAM 密钥、选择手动/自动创建并核验服务资源、确认参数与请求、确认 UI 后按项目规范本地实施、客户确认计划后自动保存版本、读回并预检更新接口。第五门禁通过后才进入第六步 EXE 测试。配置与密钥通过本地私有文件交接，安装包使用外部链接，不存入 CloudBase 或由其代理。
+本分支 `codex/personal-cloudbase` 用于个人免费 CloudBase 方案，当前定义五道门禁：确认环境套餐并交接 CAM 密钥、选择手动/自动创建并核验服务资源、确认参数与请求、确认 UI 后按项目规范本地实施、客户确认计划后自动保存版本、读回并预检更新接口。第五门禁通过后才进入第六步 EXE 测试。配置与密钥通过本地私有文件交接，安装包使用外部链接，不存入 CloudBase 或由其代理。
 
 入口为 [Skill](skills/bifang-public-services-onboarding/SKILL.md)，详细流程见 [分步接入指南](docs/毕方小工具公共服务分步接入指南.md)。维护前阅读 [`AGENTS.md`](AGENTS.md)。
 
@@ -14,14 +14,14 @@
 
 ## 当前可用范围
 
-- 第一门禁：免费环境确认后，引导 CAM 子用户，在第一门禁同时关联检查与创建策略（含共享函数更新所需的 `scf:UpdateFunctionConfiguration`），再准备 SecretId/SecretKey；私有文件交接并通过只读 access 检查才通过。已有环境不能跳过密钥准备。
+- 第一门禁：目标环境确认后，引导 CAM 子用户，在第一门禁同时关联检查与创建策略（含共享函数更新所需的 `scf:UpdateFunctionConfiguration`），再准备 SecretId/SecretKey；私有文件交接并通过只读 access 检查才通过。已有环境不能跳过密钥准备。
 - 未创建环境：给详细注册、实名、零元创建指引；未回答、凭据/权限缺失或检查失败留在第一门禁。
-- 第二门禁：先给统计、更新、大屏及配套资源清单，让客户选择手动或自动创建；手动交付专属 ZIP/配置并在客户完成后检查，自动按已授权计划创建且逐项/最终读回。已有只跳过创建，不跳过核验。
+- 第二门禁：先给统计、更新、大屏及配套资源清单，让客户选择手动或自动创建；新应用接入更新时只建版本和审计集合及其索引。手动交付专属 ZIP/配置并在客户完成后检查，自动按已授权计划创建且逐项/最终读回。已有只跳过创建，不跳过核验。
 - 第三门禁：自动取值、在对话收取缺项并回写私有文件、离线生成完整请求并等待客户确认。
 - 第四门禁：展示普通更新、强更、手动入口及触发位置，等 UI 确认后核验项目架构与编码规范，再在授权内实施和本地验收。
 - 第五门禁：收集发布信息并本地校验，确认具体计划后由助手自动保存、读回并预检；通过后进入制品测试。仅统计跳过本门禁更新部分。
 
-免费方案使用腾讯云的“免费体验版”；“个人版”是另一收费套餐。开户条件见 [个人 CloudBase 指引](skills/bifang-public-services-onboarding/references/personal-cloudbase.md)；资源、必需数据及密钥文件交接见 [第二门禁](skills/bifang-public-services-onboarding/references/personal-resources.md)。
+接入默认使用免费体验版。第一、二门禁也接受本机单独绑定的上海环境已购预付费个人版，均须核实自动续费与超限扣费已关闭。开户条件见 [个人 CloudBase 指引](skills/bifang-public-services-onboarding/references/personal-cloudbase.md)；资源、必需数据及密钥文件交接见 [第二门禁](skills/bifang-public-services-onboarding/references/personal-resources.md)。
 
 ## 使用与分支
 
@@ -31,7 +31,7 @@
 npm run skill:install
 ```
 
-脚本自动识别当前源码位置，安装/更新本地 Skill 至 `3.0.0-personal.33` 并记录目录；原同名 Skill 先备份。此后在客户项目调用即可，不需要填写源码路径：
+脚本自动识别当前源码位置，安装/更新本地 Skill 至 `3.0.0-personal.35` 并记录目录；原同名 Skill 先备份。此后在客户项目调用即可，不需要填写源码路径：
 
 ```text
 $bifang-public-services-onboarding
@@ -57,7 +57,7 @@ Application-version API v1 的底层合同位于 [contracts/application-version-
 
 路径包含空格时加引号；命令参数中不放任何密钥。这些路径/摘要占位符由助手替换为当前任务的实际输出，不让客户猜值。
 
-支持已有免费体验 PostgreSQL 环境、官方 pgdoc Document 插件、已启用的默认 HTTP 域名及 CAM API 密钥（含配套 STS Token）。不创建环境或域名，不覆盖现有不同配置的同名资源，共享函数新增应用按[增量接入](skills/bifang-public-services-onboarding/references/shared-function-extension.md)仅追加配置，保留旧凭据和代码，明确确认计划后执行。已匹配本工具配置的资源保留，失败后重新生成计划继续；不会删除资源回滚。自定义资源名、本机 CLI 登录会话和异构服务凭据导入仍待补。详细参数、API 依据和失败处理见 [第二门禁执行说明](skills/bifang-public-services-onboarding/references/personal-resources.md#可执行命令与支持边界)。
+支持符合上述套餐条件的 PostgreSQL 环境、官方 pgdoc Document 插件、已启用的默认 HTTP 域名及 CAM API 密钥（含配套 STS Token）。不创建环境或域名，不覆盖现有不同配置的同名资源，共享函数新增应用按[增量接入](skills/bifang-public-services-onboarding/references/shared-function-extension.md)仅追加配置，保留旧凭据和代码，明确确认计划后执行。已匹配本工具配置的资源保留，失败后重新生成计划继续；不会删除资源回滚。自定义资源名、本机 CLI 登录会话和异构服务凭据导入仍待补。详细参数、API 依据和失败处理见 [第二门禁执行说明](skills/bifang-public-services-onboarding/references/personal-resources.md#可执行命令与支持边界)。
 
 运行 `npm run check` 检查基础设施、个人创建工具及技能文档。工具的本地测试使用模拟云接口，不能当作真实部署或 HTTP/大屏/EXE 验收证据。
 

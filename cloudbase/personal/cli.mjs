@@ -24,7 +24,7 @@ import {
 } from "./spec.mjs";
 import {
   createPersonalApi,
-  costPreflight,
+  onboardingCostPreflight,
   planResources,
   applyResources,
   resourceCoverage,
@@ -82,7 +82,7 @@ export async function run(
   const data = await readPrivate(file);
   if (mode === "access") {
     const target = validateAccessInput(data, now());
-    const cost = await costPreflight(apiFactory(data), target, now());
+    const cost = await onboardingCostPreflight(apiFactory(data), target, now());
     const result = {
       status: "access-verified",
       env_id: target.envId,
@@ -154,7 +154,7 @@ export async function run(
       if (e.code !== "ENOENT") throw e;
       check(!["prepare", "verify"].includes(mode), "SHARED_SNAPSHOT_REQUIRED");
       const api = apiFactory(data);
-      await costPreflight(
+      await onboardingCostPreflight(
         api,
         { envId: data.cloudbase.env_id, region: data.cloudbase.region },
         now(),
@@ -385,6 +385,7 @@ export function safeFailure(error) {
     "SHARED_DASHBOARD_LABELS_INVALID",
     "SHARED_APPLICATION_CONFLICT",
     "SHARED_CONTRACT_UNSUPPORTED",
+    "SHARED_VERSION_UPGRADE_REQUIRED",
     "SHARED_FUNCTION_CHANGED_REPLAN_REQUIRED",
     "RESOURCE_STATE_UNKNOWN",
     "INVALID_ENVIRONMENT",

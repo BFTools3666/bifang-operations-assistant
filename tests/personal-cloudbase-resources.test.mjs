@@ -14,11 +14,13 @@ import {
 import {
   createPersonalApi,
   costPreflight,
+  onboardingCostPreflight,
   planResources,
   applyResources,
 } from "../cloudbase/personal/cloud.mjs";
 import {
   createIntake,
+  bindPrepaidEnvironment,
   readPrivate,
   writePrivate,
   privateRoot,
@@ -612,7 +614,7 @@ test("DescribeTable accepts documented generic absence but rejects connector and
       const plan = await planResources(api, spec, now);
       assert.equal(
         plan.operations.filter((op) => op.kind === "collection").length,
-        4,
+        3,
       );
     } else {
       await assert.rejects(planResources(api, spec, now), new RegExp(code));
@@ -695,7 +697,36 @@ test("index readback accepts pgdoc JSON rows with EJSON numbers and rejects inco
 test("packages only customer resources, isolated credentials and dashboard labels", async () => {
   const { data, secrets, spec } = await fixture();
   assert.equal(spec.functions.length, 3);
-  assert.equal(spec.collections.length, 4);
+  assert.deepEqual(
+    spec.collections.map((c) => c.name),
+    [
+      "telemetry_personal_test",
+      "versions_personal_test",
+      "audit_personal_test",
+    ],
+  );
+  const update = spec.functions.find(
+    (f) => f.name === "application-version-api",
+  );
+  const settings = variables(update.payload);
+  assert.deepEqual(
+    JSON.parse(JSON.parse(settings.APPLICATION_VERSION_APPS_JSON)),
+    [
+      {
+        appId: "personal-test",
+        versionCollection: "versions_personal_test",
+        auditCollection: "audit_personal_test",
+      },
+    ],
+  );
+  const principals = parseCredentials(
+    settings.APPLICATION_VERSION_CREDENTIALS_B64,
+    ["personal-test"],
+  );
+  assert.deepEqual(
+    principals.map((c) => [...c.scopes]),
+    [["versions:check"], ["versions:read"], ["versions:write"]],
+  );
   assert.equal(spec.routes.length, 4);
   const wire = JSON.stringify(spec);
   for (const secret of [
@@ -774,7 +805,7 @@ test("full create then repeat is idempotent and never writes business records", 
     cloud = fakeCloud(spec);
   const plan = await planResources(cloud.api, spec, now);
   assert.equal(cloud.writes.length, 0);
-  assert.equal(plan.operations.length, 14);
+  assert.equal(plan.operations.length, 12);
   const result = await applyResources(cloud.api, spec, plan.digest, {
     now: () => now,
     sleep: async () => {},
@@ -1142,7 +1173,7 @@ test("partial failure keeps created resources and can resume after a new plan", 
     applyResources(cloud.api, spec, p.digest, { now: () => now }),
     /simulated failure/,
   );
-  assert.equal(cloud.tables.size, 4);
+  assert.equal(cloud.tables.size, 3);
   const next = await planResources(cloud.api, spec, now);
   assert.ok(
     next.operations.every(
@@ -1583,6 +1614,129 @@ test("gate-one access checks credentials and free environment without applicatio
   assert.ok(!JSON.stringify(output).includes("fake-cam"));
 });
 
+test("both onboarding gates admit only the bound Shanghai personal plan and recheck billing before writing", async (t) => {
+  const profile = await mkdtemp(join(tmpdir(), "bifang-billing-test-"));
+  const homeKey = process.platform === "win32" ? "LOCALAPPDATA" : "HOME";
+  const original = process.env[homeKey];
+  process.env[homeKey] = profile;
+  t.after(async () => {
+    if (original === undefined) delete process.env[homeKey];
+    else process.env[homeKey] = original;
+    await rm(profile, { recursive: true, force: true });
+  });
+
+  const { spec, data } = await fixture();
+  const cloud = fakeCloud(spec);
+  let sku = "baas_personal";
+  let envId = spec.envId;
+  let region = spec.region;
+  let billChanges = {};
+  let usageChanges = {};
+  const api = async (service, action, payload) => {
+    const response = await cloud.api(service, action, payload);
+    if (action === "DescribeEnvs")
+      Object.assign(response.EnvList[0], {
+        EnvId: envId,
+        Region: region,
+        PackageId: sku,
+      });
+    if (action === "DescribeBillingInfo")
+      Object.assign(
+        response.EnvBillingInfoList[0],
+        { EnvId: envId, PackageId: sku },
+        billChanges,
+      );
+    if (action === "DescribeBaasPackageList")
+      response.PackageList.push({
+        PackageName: "baas_personal",
+        ResourceLimit: JSON.stringify({
+          Credits: { MaxSize: 25000 },
+          Scf: { FunctionNum: { MaxSize: 100 } },
+        }),
+      });
+    if (action === "DescribeCreditsUsage")
+      Object.assign(response, usageChanges);
+    return response;
+  };
+  const preflight = () => onboardingCostPreflight(api, { envId, region }, now);
+  await assert.rejects(preflight(), /FREE_ENVIRONMENT_REQUIRED/);
+  await bindPrepaidEnvironment(envId);
+  await bindPrepaidEnvironment(envId);
+  await assert.rejects(
+    bindPrepaidEnvironment("other-env"),
+    /PREPAID_BINDING_CONFLICT/,
+  );
+  envId = "other-env";
+  await assert.rejects(preflight(), /FREE_ENVIRONMENT_REQUIRED/);
+  envId = spec.envId;
+  region = "ap-guangzhou";
+  await assert.rejects(preflight(), /FREE_ENVIRONMENT_REQUIRED/);
+  region = spec.region;
+  sku = "baas_standard";
+  await assert.rejects(preflight(), /FREE_ENVIRONMENT_REQUIRED/);
+  sku = "baas_personal";
+  await assert.rejects(
+    costPreflight(api, spec, now),
+    /FREE_ENVIRONMENT_REQUIRED/,
+  );
+
+  for (const overrides of [
+    { PackageId: "baas_trial" },
+    { PayMode: "POSTPAID" },
+    { IsAutoRenew: true },
+    { IsAutoRenew: undefined },
+    { EnableOverrun: true },
+    { EnableOverrun: undefined },
+    { OrderInfo: { PackageId: sku, TranStatus: "1" } },
+    { ExtPackageCode: ["additional"] },
+  ]) {
+    billChanges = overrides;
+    await assert.rejects(preflight(), /FREE_BILLING_GATE_FAILED/);
+  }
+  billChanges = { ExpireTime: "2025-01-01T00:00:00Z" };
+  await assert.rejects(preflight(), /ENVIRONMENT_EXPIRED/);
+  billChanges = { OrderInfo: { PackageId: sku, TranStatus: "4" } };
+  for (const usage of [
+    { DeductValue: 25000 },
+    { ReportValue: 1 },
+    { PackageDeductValue: 1 },
+  ]) {
+    usageChanges = usage;
+    await assert.rejects(preflight(), /FREE_QUOTA_GATE_FAILED/);
+  }
+  usageChanges = { DeductValue: 4000 };
+  const file = await createIntake(data);
+  const output = [];
+  await run(["access", "--file", file], {
+    print: (s) => output.push(JSON.parse(s)),
+    now: () => now,
+    apiFactory: () => api,
+  });
+  assert.equal(output[0].cost.package, "baas_personal");
+  assert.equal(output[0].cost.quota, 25000);
+  const plan = await planResources(api, spec, now);
+  assert.equal(plan.summary.cost.function_limit, 100);
+  let billingReads = 0;
+  const drifted = async (service, action, payload) => {
+    if (action === "DescribeBillingInfo" && ++billingReads === 2)
+      billChanges.EnableOverrun = true;
+    return api(service, action, payload);
+  };
+  await assert.rejects(
+    applyResources(drifted, spec, plan.digest, { now: () => now }),
+    /FREE_BILLING_GATE_FAILED/,
+  );
+  assert.equal(cloud.writes.length, 0);
+  sku = "baas_trial";
+  billChanges = {};
+  usageChanges = {};
+  await assert.rejects(
+    applyResources(api, spec, plan.digest, { now: () => now }),
+    /PLAN_CHANGED_REVIEW_REQUIRED/,
+  );
+  assert.equal(cloud.writes.length, 0);
+});
+
 test("gate-one missing or expired credentials never reach transport and paid environments cannot pass", async (t) => {
   const data = input(),
     file = await privateFixture(t, data);
@@ -1642,7 +1796,10 @@ test("manual preparation produces private deployable ZIPs and exact settings wit
   const material = await readPrivate(result.materials_file);
   const secrets = await readPrivate(result.service_credentials_file);
   const spec = await buildSpec(validateInput(data, now), secrets);
-  assert.equal(material.collections.length, 4);
+  assert.deepEqual(
+    material.collections.map((c) => c.name),
+    spec.collections.map((c) => c.name),
+  );
   assert.deepEqual(material.console_guides, result.console_guides);
   for (const item of [
     "Document 编辑器",
@@ -1971,6 +2128,72 @@ test("legacy shared dashboards expose the outstanding label check and malformed 
   assert.deepEqual(summary.expected_dashboard_labels, {
     "new-app": "新增应用",
   });
+  assert.equal(cloud.writes.length, 0);
+});
+
+test("extending an upgraded mixed deployment preserves legacy ads and provisions version-only roles for the new app", async () => {
+  const { cloud, v, secrets } = await sharedFixture();
+  const version = cloud.functions.get("application-version-api");
+  const setting = (key) =>
+    version.Environment.Variables.find((item) => item.Key === key);
+  const maps = setting("APPLICATION_VERSION_APPS_JSON");
+  const legacy = JSON.parse(JSON.parse(maps.Value));
+  legacy[0].adCollection = "ads_personal_test";
+  maps.Value = JSON.stringify(legacy);
+  const credentialSetting = setting("APPLICATION_VERSION_CREDENTIALS_B64");
+  const configuration = JSON.parse(
+    Buffer.from(credentialSetting.Value, "base64").toString(),
+  );
+  for (const row of configuration.credentials) {
+    if (row[5] === 2) row[5] = 18;
+    if (row[5] === 4) row[5] = 36;
+  }
+  credentialSetting.Value = Buffer.from(JSON.stringify(configuration)).toString(
+    "base64",
+  );
+
+  const snapshot = await captureShared(cloud.api, v);
+  const spec = await buildSpec(v, secrets, ROOT, snapshot);
+  const merged = variables(spec.shared[0].after);
+  assert.deepEqual(JSON.parse(merged.APPLICATION_VERSION_APPS_JSON), [
+    ...legacy,
+    {
+      appId: "new-app",
+      versionCollection: "versions_new_app",
+      auditCollection: "audit_new_app",
+    },
+  ]);
+  assert.deepEqual(
+    spec.collections.map((c) => c.name),
+    ["telemetry_new_app", "versions_new_app", "audit_new_app"],
+  );
+  const credentials = parseCredentials(
+    merged.APPLICATION_VERSION_CREDENTIALS_B64,
+    ["personal-test", "new-app"],
+  );
+  assert.ok(
+    credentials.some(
+      (c) => c.appId === "personal-test" && c.scopes.has("ads:write"),
+    ),
+  );
+  assert.ok(
+    credentials
+      .filter((c) => c.appId === "new-app")
+      .every((c) =>
+        [...c.scopes].every((scope) => scope.startsWith("versions:")),
+      ),
+  );
+
+  version.Description = "personal-onboarding:" + "a".repeat(40);
+  await assert.rejects(
+    captureShared(cloud.api, v),
+    /SHARED_VERSION_UPGRADE_REQUIRED/,
+  );
+  snapshot.functions[0].Description = version.Description;
+  await assert.rejects(
+    buildSpec(v, secrets, ROOT, snapshot),
+    /SHARED_VERSION_UPGRADE_REQUIRED/,
+  );
   assert.equal(cloud.writes.length, 0);
 });
 

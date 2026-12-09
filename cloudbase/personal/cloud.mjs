@@ -1,5 +1,5 @@
 import { createSignedTencentCloudClient } from "../tencent-cloud-api.mjs";
-import { check } from "./private-files.mjs";
+import { check, matchesPrepaidEnvironment } from "./private-files.mjs";
 import { hash, same } from "./spec.mjs";
 import { inspectPostgreSQL, PGDOC_PROBE_SQL } from "./postgresql.mjs";
 import { sharedMatches } from "./shared.mjs";
@@ -186,7 +186,13 @@ async function table(api, spec, name) {
     );
   return { acl: acl.AclTag, indexes: cursor.firstBatch };
 }
-export async function costPreflight(api, spec, now = Date.now()) {
+export function costPreflight(api, spec, now = Date.now()) {
+  return checkEnvironmentCost(api, spec, now, false);
+}
+export function onboardingCostPreflight(api, spec, now = Date.now()) {
+  return checkEnvironmentCost(api, spec, now, true);
+}
+async function checkEnvironmentCost(api, spec, now, onboarding) {
   const [envs, bills, circle, packages] = await Promise.all([
     api("tcb", "DescribeEnvs", { EnvId: spec.envId }),
     api("tcb", "DescribeBillingInfo", { EnvId: spec.envId }),
@@ -204,11 +210,14 @@ export async function costPreflight(api, spec, now = Date.now()) {
   check(
     e.Region === spec.region &&
       e.Status === "NORMAL" &&
-      e.PackageId === "baas_trial",
+      (e.PackageId === "baas_trial" ||
+        (onboarding &&
+          e.PackageId === "baas_personal" &&
+          (await matchesPrepaidEnvironment(e.EnvId, e.Region)))),
     "FREE_ENVIRONMENT_REQUIRED",
   );
   check(
-    b.PackageId === "baas_trial" &&
+    b.PackageId === e.PackageId &&
       b.Status === "NORMAL" &&
       b.PayMode === "PREPAYMENT" &&
       b.IsAutoRenew === false &&
@@ -216,16 +225,18 @@ export async function costPreflight(api, spec, now = Date.now()) {
       Array.isArray(b.ExtPackageCode) &&
       b.ExtPackageCode.length === 0 &&
       !b.TipList &&
-      Object.values(b.OrderInfo || {}).every((v) => !v),
+      (Object.values(b.OrderInfo || {}).every((v) => !v) ||
+        (e.PackageId === "baas_personal" &&
+          b.OrderInfo?.TranStatus === "4" &&
+          b.OrderInfo.PackageId === e.PackageId &&
+          !b.OrderInfo.ExtensionId)),
     "FREE_BILLING_GATE_FAILED",
   );
   check(
     typeof b.ExpireTime === "string" && Date.parse(b.ExpireTime) > now,
     "ENVIRONMENT_EXPIRED",
   );
-  const ps = packages.PackageList?.filter(
-    (p) => p.PackageName === "baas_trial",
-  );
+  const ps = packages.PackageList?.filter((p) => p.PackageName === e.PackageId);
   check(ps?.length === 1, "QUOTA_NOT_CONFIRMED");
   let quota, functionLimit;
   try {
@@ -258,7 +269,7 @@ export async function costPreflight(api, spec, now = Date.now()) {
   );
   return {
     database: await inspectPostgreSQL(api, e, spec),
-    package: "baas_trial",
+    package: e.PackageId,
     quota,
     used: usage.DeductValue,
     expires: b.ExpireTime,
@@ -428,7 +439,7 @@ export async function planResources(api, spec, now = Date.now()) {
       ),
     "PLAN_CHANGED_REVIEW_REQUIRED",
   );
-  const cost = await costPreflight(api, spec, now);
+  const cost = await onboardingCostPreflight(api, spec, now);
   const domain = await domainState(api, spec);
   const names = await functionNames(api, spec);
   const newFunctions = spec.functions.filter((f) => !names.has(f.name)).length;
@@ -537,6 +548,7 @@ export async function planResources(api, spec, now = Date.now()) {
   }
   const digest = hash({
     spec,
+    ...(cost.package === "baas_personal" ? { package: cost.package } : {}),
     database: cost.database,
     operations,
     state,
@@ -622,7 +634,11 @@ export async function applyResources(
   const completed = [];
   for (const op of plan.operations) {
     // Recheck the financial boundary immediately before each mutation.
-    const cost = await costPreflight(api, spec, now());
+    const cost = await onboardingCostPreflight(api, spec, now());
+    check(
+      cost.package === plan.summary.cost.package,
+      "PLAN_CHANGED_REVIEW_REQUIRED",
+    );
     check(
       cost.database.plugin === (op.kind === "pgdoc" ? "missing" : "ready"),
       "DATABASE_STATE_CHANGED_REPLAN_REQUIRED",
@@ -745,12 +761,17 @@ export async function applyResources(
       // Re-read it now; any unexpected resource or drift stops before more writes.
       const afterEnable = await planResources(api, spec, now());
       check(
-        same(afterEnable.operations, plan.operations.slice(1)),
+        afterEnable.summary.cost.package === plan.summary.cost.package &&
+          same(afterEnable.operations, plan.operations.slice(1)),
         "POST_ENABLE_PLAN_CHANGED_REVIEW_REQUIRED",
       );
     }
   }
   const final = await planResources(api, spec, now());
+  check(
+    final.summary.cost.package === plan.summary.cost.package,
+    "PLAN_CHANGED_REVIEW_REQUIRED",
+  );
   check(final.operations.length === 0, "FINAL_READBACK_INCOMPLETE");
   return {
     status: "resources-created-control-plane-verified",
