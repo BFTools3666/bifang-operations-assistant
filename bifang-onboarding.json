@@ -5,7 +5,7 @@
   "sourceBranch": "codex/personal-cloudbase",
   "skill": {
     "name": "bifang-public-services-onboarding",
-    "version": "3.0.0-personal.38",
+    "version": "3.0.0-personal.41",
     "path": "skills/bifang-public-services-onboarding"
   },
   "workflowTool": "cloudbase/personal/onboarding.mjs",
@@ -245,7 +245,7 @@
     "inputTemplate": "skills/bifang-public-services-onboarding/assets/integration-input.template.json",
     "tool": "cloudbase/personal/client-confirmation.mjs",
     "commands": ["init", "preview"],
-    "counterDeploymentEvidence": "four-routes-control-plane-verified plus telemetry, version and dashboard function readbacks",
+    "functionDeploymentEvidence": "standard resource receipt with verified per-application routes for selected services",
     "firstIntegrationInitArgs": [
       "--resource",
       "--receipt",
@@ -494,8 +494,6 @@
     "enablementAction": "tcb:EnablePGDocumentExt",
     "legacyDocumentMigration": "not-authorized-or-automated",
     "legacyDocumentCoexistence": "stop-for-both-ready-and-missing-pgdoc",
-    "existingCollectionFunctionOnly": "cloudbase/personal/counter-version.mjs",
-    "existingCollectionDashboardOnly": "cloudbase/personal/counter-dashboard.mjs",
     "runtimeSdk": "@cloudbase/node-sdk@3.18.3",
     "retention": {
       "expiresAtAfterDays": 30,

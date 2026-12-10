@@ -2,8 +2,12 @@ import { join } from "node:path";
 import { parseArgs, isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { check, readPrivate, writePrivate } from "./private-files.mjs";
-import { createPersonalApi, matchesFunction } from "./cloud.mjs";
+import {
+  check,
+  readPrivate,
+  writePrivate,
+} from "../../personal/private-files.mjs";
+import { createPersonalApi, matchesFunction } from "../../personal/cloud.mjs";
 const missing = (e) =>
   /^Tencent Cloud API error: ResourceNotFound(?:\.Function)?$/.test(e.message);
 export const uuid = (s) =>

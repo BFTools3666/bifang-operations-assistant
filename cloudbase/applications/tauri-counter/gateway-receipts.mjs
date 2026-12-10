@@ -1,28 +1,18 @@
 import { isDeepStrictEqual as equal } from "node:util";
-import { check } from "./private-files.mjs";
-import { uuid } from "./counter-deploy.mjs";
-import { COUNTER_VERSION_PATH } from "./spec.mjs";
+import {
+  deriveAppResources,
+  deriveApplicationVersionResources,
+  validateReleaseStream,
+} from "../../generate-cloudbaserc.mjs";
+import { check } from "../../personal/private-files.mjs";
 
-const appId = "tauri-counter";
-const telemetryName = "telemetry-tauri-counter";
-const versionName = "tauri-counter-version-api";
-const dashboardName = "tauri-counter-dashboard";
-const prefix = "/apps/" + appId;
-const routes = [
-  [prefix + "/v1/track", telemetryName],
-  [COUNTER_VERSION_PATH, versionName],
-  [prefix + "/dashboard", dashboardName],
-  [prefix + "/admin/v1/metrics", dashboardName],
-];
-const stream = {
-  platform: "windows",
-  architecture: "x64",
-  channel: "stable",
-  code: "tauri-counter-windows-x64-stable",
-};
-
+const uuid = (s) =>
+  typeof s === "string" &&
+  /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(s);
+const routePath = (s) =>
+  typeof s === "string" && /^\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+$/.test(s);
 function requireEvidence(ok) {
-  check(ok, "COUNTER_CLIENT_EVIDENCE_MISMATCH");
+  check(ok, "FUNCTION_RECEIPT_MISMATCH");
 }
 function activeFunction(fn, name, envId) {
   return (
@@ -39,14 +29,19 @@ function validReadIds(ids) {
 
 // The deployment tools already verify pgdoc ACLs, indexes and complete function configuration.
 // Join their successful readbacks to the gateway by environment, function ID, path and stream.
-export function counterClientEvidence(cloudbase, receipt, supplements) {
+export function functionReceiptEvidence(
+  cloudbase,
+  receipt,
+  supplements,
+  appId,
+  expectedApp,
+) {
   const { env_id: envId, region, http_origin: configuredOrigin } = cloudbase;
   const origin = new URL(receipt.origin);
   const domainPrefix = envId + "-";
-  const domainSuffix = ".ap-shanghai.app.tcloudbase.com";
+  const domainSuffix = "." + region + ".app.tcloudbase.com";
   requireEvidence(
-    region === "ap-shanghai" &&
-      receipt.envId === envId &&
+    receipt.envId === envId &&
       receipt.region === region &&
       receipt.status === "four-routes-control-plane-verified" &&
       origin.protocol === "https:" &&
@@ -59,16 +54,50 @@ export function counterClientEvidence(cloudbase, receipt, supplements) {
       ) &&
       (!configuredOrigin || configuredOrigin === receipt.origin) &&
       receipt.baselineMatches === true &&
-      receipt.finalCount === receipt.baselineCount + routes.length &&
+      receipt.finalCount === receipt.baselineCount + 4 &&
       validReadIds(receipt.finalReadRequestIds) &&
-      receipt.routes?.length === routes.length,
+      receipt.routes?.length === 4,
   );
 
-  const telemetry = supplements.find(
-    (r) => r.config?.FunctionName === telemetryName,
+  const { collectionName: telemetryCollection, trackPath: track } =
+    deriveAppResources(appId);
+  const { versionCollection, auditCollection } =
+    deriveApplicationVersionResources(appId, { includeAds: false });
+  const telemetry = supplements.find((r) => r.config?.FunctionName);
+  const version = supplements.find((r) => r.verified?.functionId && r.path);
+  const dashboard = supplements.find((r) => r.verified?.functionId && r.web);
+  const telemetryName = telemetry?.config.FunctionName,
+    versionName = version?.name,
+    dashboardName = dashboard?.name;
+  requireEvidence(
+    [telemetryName, versionName, dashboardName].every(
+      (n) => typeof n === "string" && /^[A-Za-z][A-Za-z0-9_-]{0,59}$/.test(n),
+    ) && new Set([telemetryName, versionName, dashboardName]).size === 3,
   );
-  const version = supplements.find((r) => r.name === versionName);
-  const dashboard = supplements.find((r) => r.name === dashboardName);
+  const routes = [
+    [track, telemetryName],
+    [version.path, versionName],
+    [dashboard.web, dashboardName],
+    [dashboard.metrics, dashboardName],
+  ];
+  requireEvidence(
+    routes.every(([p]) => routePath(p)) &&
+      new Set(routes.map(([p]) => p)).size === routes.length,
+  );
+  const [registered] = dashboard.apps ?? [];
+  requireEvidence(
+    registered?.appId === appId && registered.releaseStreams?.length === 1,
+  );
+  const [stream] = registered.releaseStreams;
+  validateReleaseStream(stream);
+  const label = dashboard.labels?.[appId];
+  requireEvidence(typeof label === "string" && label.trim().length > 0);
+  if (expectedApp)
+    requireEvidence(
+      expectedApp.app_id === appId &&
+        expectedApp.display_name === label &&
+        equal(expectedApp.release_streams, [stream]),
+    );
   requireEvidence(
     supplements.length === 3 &&
       telemetry &&
@@ -86,7 +115,6 @@ export function counterClientEvidence(cloudbase, receipt, supplements) {
       activeFunction(version.verified, versionName, envId) &&
       activeFunction(dashboard.verified, dashboardName, envId),
   );
-  const track = routes[0][0];
   requireEvidence(
     telemetry.variables?.length === 4 &&
       equal(
@@ -96,25 +124,22 @@ export function counterClientEvidence(cloudbase, receipt, supplements) {
         {
           ALLOWED_APP_IDS: appId,
           CLOUDBASE_ENV_ID: envId,
-          TELEMETRY_COLLECTION: "telemetry_tauri_counter",
+          TELEMETRY_COLLECTION: telemetryCollection,
           TRACK_PATH: track,
         },
       ),
   );
   requireEvidence(
-    version.path === COUNTER_VERSION_PATH &&
-      version.code === stream.code &&
-      dashboard.web === routes[2][0] &&
-      dashboard.metrics === routes[3][0] &&
+    version.code === stream.code &&
       dashboard.releaseTarget === versionName &&
       dashboard.releaseBindingMatches === true &&
-      equal(dashboard.labels, { [appId]: "小计数器" }) &&
+      equal(dashboard.labels, { [appId]: label }) &&
       equal(dashboard.apps, [
         {
           appId,
-          collectionName: "telemetry_tauri_counter",
-          versionCollection: "versions_tauri_counter",
-          platforms: ["windows"],
+          collectionName: telemetryCollection,
+          versionCollection: versionCollection,
+          platforms: [stream.platform],
           releaseStreams: [stream],
         },
       ]),
@@ -128,11 +153,7 @@ export function counterClientEvidence(cloudbase, receipt, supplements) {
   );
   const tableOf = (name) =>
     versionTables.get(name)?.physical_table ?? dashboardTables.get(name)?.table;
-  const names = [
-    "telemetry_tauri_counter",
-    "versions_tauri_counter",
-    "audit_tauri_counter",
-  ];
+  const names = [telemetryCollection, versionCollection, auditCollection];
   requireEvidence(
     versionTables.size === 2 &&
       dashboardTables.size === 2 &&
@@ -140,14 +161,14 @@ export function counterClientEvidence(cloudbase, receipt, supplements) {
         /^pgdoc_data\.documents_[1-9]\d*$/.test(tableOf(name)),
       ) &&
       new Set(names.map(tableOf)).size === 3 &&
-      ["versions_tauri_counter", "audit_tauri_counter"].every(
+      [versionCollection, auditCollection].every(
         (name) => versionTables.get(name)?.acl === "ADMINONLY",
       ) &&
-      ["telemetry_tauri_counter", "versions_tauri_counter"].every(
+      [telemetryCollection, versionCollection].every(
         (name) => dashboardTables.get(name)?.acl === "ADMINONLY",
       ) &&
-      tableOf("versions_tauri_counter") ===
-        dashboardTables.get("versions_tauri_counter")?.table,
+      tableOf(versionCollection) ===
+        dashboardTables.get(versionCollection)?.table,
   );
   const functions = new Map([
     [telemetryName, telemetry.config.FunctionId],

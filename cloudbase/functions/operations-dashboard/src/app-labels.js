@@ -33,7 +33,10 @@ function validateAppLabels(value) {
 
 // Display metadata only. Resource registration and enabled applications remain
 // controlled by cloudbase/apps.json and the reviewed runtime app mapping.
-const APP_LABELS = validateAppLabels(require("./app-labels.json"));
+let catalog;
+function packagedAppLabels() {
+  return (catalog ??= validateAppLabels(require("./app-labels.json")));
+}
 
 // The personal dashboard config supplies one display name per registered app.
 // Deployments without this contract continue to use their packaged catalog.
@@ -51,11 +54,11 @@ function parseConfiguredAppLabels(value, apps) {
   }
 }
 
-function getAppLabel(appId, labels = APP_LABELS) {
+function getAppLabel(appId, labels = packagedAppLabels()) {
   return Object.hasOwn(labels, appId) ? labels[appId] : appId;
 }
 
-function projectAppLabels(apps, labels = APP_LABELS) {
+function projectAppLabels(apps, labels = packagedAppLabels()) {
   return Object.fromEntries(
     apps.map((app) => {
       const appId = typeof app === "string" ? app : app.appId;
@@ -65,7 +68,9 @@ function projectAppLabels(apps, labels = APP_LABELS) {
 }
 
 module.exports = {
-  APP_LABELS,
+  get APP_LABELS() {
+    return packagedAppLabels();
+  },
   getAppLabel,
   parseConfiguredAppLabels,
   projectAppLabels,

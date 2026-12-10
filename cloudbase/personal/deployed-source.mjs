@@ -1,7 +1,7 @@
 import { inflateRawSync } from "node:zlib";
 import { check } from "./private-files.mjs";
 import { isDeepStrictEqual } from "node:util";
-import { createSourceZip } from "../deploy-operations-dashboard-code.mjs";
+import { createSourceZip } from "../source-zip.mjs";
 import labels from "../functions/operations-dashboard/src/app-labels.js";
 import { validateObservedAppLabels } from "../app-labels.mjs";
 

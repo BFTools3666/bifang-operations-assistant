@@ -4,9 +4,7 @@
 
 本分支 `codex/personal-cloudbase` 用于个人免费 CloudBase 方案，当前定义五道门禁：确认环境套餐并交接 CAM 密钥、选择手动/自动创建并核验服务资源、确认参数与请求、确认 UI 后按项目规范本地实施、客户确认计划后自动保存版本、读回并预检更新接口。第五门禁通过后才进入第六步 EXE 测试。配置与密钥通过本地私有文件交接，安装包使用外部链接，不存入 CloudBase 或由其代理。
 
-入口为 [Skill](skills/bifang-public-services-onboarding/SKILL.md)，详细流程见 [分步接入指南](docs/毕方小工具公共服务分步接入指南.md)。维护前阅读 [`AGENTS.md`](AGENTS.md)。
-
-薄荷便签接入时遇到的共享函数扩展、大屏中文名缺失及空闲请求问题，见[接入与 Skill 改动史](docs/mint-notes-skill-history.md)，可按日期回查决定和验证依据。
+入口为 [Skill](skills/bifang-public-services-onboarding/SKILL.md)，详细流程见 [分步接入指南](docs/个人CloudBase分步接入指南.md)。维护前阅读 [`AGENTS.md`](AGENTS.md)。
 
 首次接入按下列门禁推进。已接入应用想查看更新、推荐改强制、取消或重设版本，直接进入[版本更新管理](skills/bifang-public-services-onboarding/references/personal-release-management.md)。
 
@@ -31,7 +29,7 @@
 npm run skill:install
 ```
 
-脚本自动识别当前源码位置，安装/更新本地 Skill 至 `3.0.0-personal.38` 并记录目录；原同名 Skill 先备份。此后在客户项目调用即可，不需要填写源码路径：
+脚本自动识别当前源码位置，安装/更新本地 Skill 至 `3.0.0-personal.41` 并记录目录；原同名 Skill 先备份。此后在客户项目调用即可，不需要填写源码路径：
 
 ```text
 $bifang-public-services-onboarding
@@ -41,9 +39,7 @@ $bifang-public-services-onboarding
 
 Skill 每次核验已绑定源码并读取本地最新规范及工具；支持 Git 克隆和 ZIP 解压。仓库移动后有限查找，找不到或有多个有效副本才请用户指定一次。详见 [本地安装与定位](skills/bifang-public-services-onboarding/references/local-source.md)。本机安装绑定不提交 Git；没有个人版远端 URL bootstrap，不运行旧安装脚本。
 
-公司版历史已由标签 `skill-v2.1.5-company-managed` 保存；当前 Skill 不提供模式切换。个人资源工具复用仓库三类函数源码，但单独生成客户应用映射、凭据和部署包，不读取公司登记作为部署目标。既有 SDK、客户端示例及运维资料不构成个人版客户端合同或上线证据。
-
-Application-version API v1 的底层合同位于 [contracts/application-version-api-v1](contracts/application-version-api-v1/README.md)。本模式按 [第三门禁](skills/bifang-public-services-onboarding/references/personal-client-confirmation.md) 使用个人工具实际部署函数的版本检查合同，不沿用该历史合同包的公司客户端验收流程。
+个人资源工具按本次确认的应用生成映射、凭据和部署包。客户端请求按当前部署函数核验，见[第三门禁](skills/bifang-public-services-onboarding/references/personal-client-confirmation.md)。更新检查的七个响应字段见 [Application-version API v1 的 VersionCheckResponse 定义](contracts/application-version-api-v1/schema.json#/$defs/VersionCheckResponse)。
 
 ## 资源创建工具
 
@@ -85,4 +81,4 @@ Application-version API v1 的底层合同位于 [contracts/application-version-
 
 个人版按需部署统计、版本和大屏函数。统计记录仍带有 `expires_at`，新环境不配置自动删除。统计仅在应用启动时按自然日去重上报，更新仅由启动一次或用户手动触发，大屏仅按用户操作读取。不得生成、创建或启用定时任务、周期检查、后台轮询、保活及缓存刷新；不提供重新启用入口。服务响应不缓存，不引入持久化响应缓存。安装标识、每日上报占位和必要的请求限流状态用于避免重复调用，必须保留。
 
-首次接入用 `cloudbase/personal/onboarding.mjs` 衔接请求确认、UI 和实施授权、架构核验、本地验收、首次发布计划及分平台制品回执。旧大屏名称由 `cloudbase/personal/dashboard-labels.mjs` 核对部署包、指标接口与页面。薄荷便签 25 轮的实现、回归用例和实机待验项见[核对报告](docs/mint-notes-skill-audit.md)。
+首次接入用 `cloudbase/personal/onboarding.mjs` 衔接请求确认、UI 和实施授权、架构核验、本地验收、首次发布计划及分平台制品回执。旧大屏名称由 `cloudbase/personal/dashboard-labels.mjs` 核对部署包、指标接口与页面。

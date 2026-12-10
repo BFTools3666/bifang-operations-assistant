@@ -9,7 +9,7 @@ import {
   canonicalizeReleaseStreams,
 } from "../generate-cloudbaserc.mjs";
 import { validateAppLabelCoverage } from "../app-labels.mjs";
-import { createSourceZip } from "../deploy-operations-dashboard-code.mjs";
+import { createSourceZip } from "../source-zip.mjs";
 import { check, noLinks } from "./private-files.mjs";
 import {
   DASHBOARD_LABEL_MARKER,
@@ -339,6 +339,7 @@ const FUNCTION_FILES = {
     "src/aggregate.js",
     "src/app-labels.js",
     "src/app-labels.json",
+    "src/dashboard-brand.json",
     "src/diagnostics.js",
     "src/handler.js",
     "src/reader.js",
@@ -353,7 +354,7 @@ const FUNCTION_FILES = {
     "public/styles.css",
   ],
 };
-async function sourceEntries(dir, labels, root) {
+export async function sourceEntries(dir, labels, root) {
   const files =
     FUNCTION_FILES[
       dir.replace(/^\.\//, "").replace("cloudbase/functions/", "")
@@ -361,14 +362,32 @@ async function sourceEntries(dir, labels, root) {
   check(Array.isArray(files), "INVALID_SOURCE");
   const entries = [];
   for (const relative of ["index.js", "package.json", ...files]) {
+    if (relative === "src/app-labels.json") {
+      entries.push({
+        name: relative,
+        body: Buffer.from(JSON.stringify(labels)),
+      });
+      continue;
+    }
+    if (relative === "src/dashboard-brand.json") {
+      entries.push({
+        name: relative,
+        body: Buffer.from(
+          JSON.stringify({
+            TITLE: "应用统计",
+            DESCRIPTION: "应用每日活跃与版本分布。",
+            MARK: "DA",
+            LABEL: "应用统计",
+          }),
+        ),
+      });
+      continue;
+    }
     const full = join(root, dir, relative);
     await noLinks(full);
     const s = await lstat(full);
     check(s.isFile() && s.size < 1000000, "INVALID_SOURCE");
-    let body = await readFile(full);
-    if (relative === "src/app-labels.json")
-      body = Buffer.from(JSON.stringify(labels));
-    entries.push({ name: relative, body });
+    entries.push({ name: relative, body: await readFile(full) });
   }
   return entries;
 }
@@ -376,45 +395,6 @@ export async function sourceBundle(dir, labels, root = ROOT) {
   return createSourceZip(await sourceEntries(dir, labels, root));
 }
 
-export const COUNTER_VERSION_PATH = "/apps/tauri-counter/version/v1";
-export async function counterVersionBundle() {
-  const files = await sourceEntries(
-    "./cloudbase/functions/application-version-api",
-    {},
-    ROOT,
-  );
-  const handler = files.find((f) => f.name === "src/handler.js");
-  const text = handler.body.toString("utf8");
-  const old = 'const DEFAULT_BASE_PATH = "/tools/version-control/v1";';
-  check(text.split(old).length === 2, "COUNTER_HANDLER_CHANGED");
-  handler.body = Buffer.from(
-    text.replace(
-      old,
-      "const DEFAULT_BASE_PATH = " + JSON.stringify(COUNTER_VERSION_PATH) + ";",
-    ),
-  );
-  return createSourceZip(files);
-}
-export async function counterDashboardBundle() {
-  const files = await sourceEntries(
-    "./cloudbase/functions/operations-dashboard",
-    { "tauri-counter": "小计数器" },
-    ROOT,
-  );
-  const relay = files.find((f) => f.name === "src/release-service.js");
-  const text = relay.body.toString("utf8");
-  const old = '"/v1/functions/application-version-api"';
-  check(text.split(old).length === 2, "COUNTER_DASHBOARD_RELAY_CHANGED");
-  relay.body = Buffer.from(
-    text.replace(old, '"/v1/functions/tauri-counter-version-api"'),
-  );
-  const zip = createSourceZip(files);
-  check(
-    !zip.includes(Buffer.from("/v1/functions/application-version-api")),
-    "COUNTER_DASHBOARD_RELAY_CHANGED",
-  );
-  return zip;
-}
 export async function buildSpec(
   v,
   secrets,

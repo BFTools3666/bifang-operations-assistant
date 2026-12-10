@@ -7,32 +7,57 @@ import {
   check,
   matchesPrepaidEnvironment,
   readPrivate,
-} from "./private-files.mjs";
+} from "../../personal/private-files.mjs";
 import {
   buildSpec,
-  counterDashboardBundle,
-  counterVersionBundle,
+  ROOT,
+  sourceEntries,
   hash,
   validateAccessInput,
-} from "./spec.mjs";
-import { validatedConfig, counterMaterials } from "./counter-version.mjs";
+} from "../../personal/spec.mjs";
+import { createSourceZip } from "../../deploy-operations-dashboard-code.mjs";
+import {
+  validatedConfig,
+  counterMaterials,
+  counterVersionBundle,
+} from "./counter-version.mjs";
 import {
   createPersonalApi,
   inspectCollection,
   matchesFunction,
   matchesIndex,
   readEnvironmentCost,
-} from "./cloud.mjs";
+} from "../../personal/cloud.mjs";
 import {
   counterCli,
   getCounterFunction,
   reconcileCounterFunction,
 } from "./counter-deploy.mjs";
-import { probePostgreSQL } from "./postgresql.mjs";
-import { DASHBOARD_LABEL_MARKER } from "./shared.mjs";
-import handler from "../functions/operations-dashboard/src/handler.js";
-import relay from "../functions/operations-dashboard/src/release-service.js";
+import { probePostgreSQL } from "../../personal/postgresql.mjs";
+import { DASHBOARD_LABEL_MARKER } from "../../personal/shared.mjs";
+import handler from "../../functions/operations-dashboard/src/handler.js";
+import relay from "../../functions/operations-dashboard/src/release-service.js";
 
+export async function counterDashboardBundle() {
+  const files = await sourceEntries(
+    "./cloudbase/functions/operations-dashboard",
+    { "tauri-counter": "小计数器" },
+    ROOT,
+  );
+  const relay = files.find((f) => f.name === "src/release-service.js");
+  const text = relay.body.toString("utf8");
+  const old = '"/v1/functions/application-version-api"';
+  check(text.split(old).length === 2, "COUNTER_DASHBOARD_RELAY_CHANGED");
+  relay.body = Buffer.from(
+    text.replace(old, '"/v1/functions/tauri-counter-version-api"'),
+  );
+  const zip = createSourceZip(files);
+  check(
+    !zip.includes(Buffer.from("/v1/functions/application-version-api")),
+    "COUNTER_DASHBOARD_RELAY_CHANGED",
+  );
+  return zip;
+}
 const name = "tauri-counter-dashboard",
   versionName = "tauri-counter-version-api",
   telemetryName = "telemetry-tauri-counter";

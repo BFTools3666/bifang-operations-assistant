@@ -15,7 +15,6 @@ import {
   noLinks,
   readPrivate,
 } from "./private-files.mjs";
-import { counterClientEvidence } from "./counter-client-evidence.mjs";
 import { hash, resourceBinding, scopedResources } from "./spec.mjs";
 const { intentRouting } = createRequire(import.meta.url)(
   "../../bifang-onboarding.json",
@@ -41,13 +40,10 @@ export function resourceEvidence(
   services,
   supplements = [],
 ) {
-  const app = data.applications.find((a) => a.app_id === id);
+  const app = data.applications?.find((a) => a.app_id === id);
   check(
     app &&
-      [
-        "resources-control-plane-verified",
-        "resources-created-control-plane-verified",
-      ].includes(receipt.status) &&
+      verifiedResourceReceipt(receipt) &&
       receipt.resource_binding === resourceBinding(data) &&
       receipt.env_id === data.cloudbase.env_id &&
       receipt.region === data.cloudbase.region,
@@ -122,10 +118,69 @@ export function resourceEvidence(
     app,
     origin: receipt.origin,
     missing,
+    ...verifiedAppRoutes(receipt, app, services),
     dashboard_login_sha256:
       matching.find((r) => r.dashboard_login_sha256)?.dashboard_login_sha256 ??
       null,
   };
+}
+
+function verifiedResourceReceipt(receipt) {
+  return [
+    "resources-control-plane-verified",
+    "resources-created-control-plane-verified",
+  ].includes(receipt?.status);
+}
+
+function verifiedAppRoutes(receipt, app, services) {
+  if (!Object.hasOwn(receipt, "app_routes")) return {};
+  const entries = receipt.app_routes?.[app.app_id];
+  check(
+    entries &&
+      typeof entries === "object" &&
+      !Array.isArray(entries) &&
+      receipt.applications?.filter((a) => a.app_id === app.app_id).length ===
+        1 &&
+      receipt.applications.some((a) => hash(a) === hash(app)) &&
+      Object.keys(entries).every(
+        (service) => service === "update" || service === "dashboard",
+      ) &&
+      Array.isArray(receipt.routes),
+    "RESOURCE_ROUTE_READBACK_REQUIRED",
+  );
+  const result = {};
+  for (const [service, selected] of [
+    ["update", services.update],
+    ["dashboard", services.telemetry],
+  ]) {
+    if (!selected) continue;
+    const route = entries[service];
+    check(
+      route &&
+        typeof route.path === "string" &&
+        /^\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+$/.test(route.path) &&
+        typeof route.function === "string" &&
+        /^[A-Za-z][A-Za-z0-9_-]{0,59}$/.test(route.function) &&
+        receipt.service_readback?.[service] === "verified",
+      "RESOURCE_ROUTE_READBACK_REQUIRED",
+    );
+    const matches = receipt.routes.filter((r) => r.Path === route.path);
+    check(
+      matches.length === 1 &&
+        matches[0].UpstreamResourceType === "SCF" &&
+        matches[0].UpstreamResourceName === route.function &&
+        matches[0].Enable === true &&
+        matches[0].EnableAuth === false &&
+        matches[0].EnablePathTransmission === true,
+      "RESOURCE_ROUTE_READBACK_REQUIRED",
+    );
+    check(
+      !Object.values(result).includes(route.path),
+      "RESOURCE_ROUTE_READBACK_REQUIRED",
+    );
+    result[service + "Path"] = route.path;
+  }
+  return result;
 }
 
 async function versionManifest(file) {
@@ -215,54 +270,96 @@ export async function previewResources(file, read = readPrivate) {
   return loadResources(source, read);
 }
 
+export function verifiedHandoffPath(resourceFile, digest) {
+  check(/^[a-f0-9]{64}$/.test(digest), "INVALID_RESOURCE_DIGEST");
+  return join(
+    dirname(resolve(resourceFile)),
+    "verified-resources-" + digest + ".json",
+  );
+}
+
 export async function loadResources(source, read = readPrivate) {
-  const input = await read(source.resource),
-    receipt = await read(source.receipt);
+  const dir = dirname(resolve(source.resource));
   check(
-    dirname(resolve(source.resource)) === dirname(resolve(source.receipt)),
+    dir === dirname(resolve(source.receipt)),
     "RESOURCE_RECEIPT_TARGET_CHANGED",
   );
-  if (receipt.status === "four-routes-control-plane-verified") {
-    const dir = dirname(resolve(source.resource));
+  const input = await read(source.resource);
+  const receipt = await read(source.receipt);
+  const native = verifiedResourceReceipt(receipt);
+  const files = source.supplement ?? [];
+  if (!native)
     check(
-      source.app === "tauri-counter" &&
-        (source.services?.update || source.services?.telemetry) &&
-        source.supplement?.length === 3 &&
-        source.supplement.every((f) => dirname(resolve(f)) === dir) &&
+      files.every((f) => dirname(resolve(f)) === dir),
+      "RESOURCE_RECEIPT_TARGET_CHANGED",
+    );
+  const extra = await Promise.all(files.map((f) => read(f)));
+  const digest = hash([receipt, ...extra]);
+  // Earlier private sidecars named their digest after the receipt adapter.
+  const pins = Object.entries(source)
+    .filter(([key]) => key === "evidenceBinding" || key.endsWith("Evidence"))
+    .map(([, value]) => value);
+  check(
+    pins.every((value) => value === digest),
+    "RESOURCE_RECEIPT_TARGET_CHANGED",
+  );
+  let data = input,
+    primary = receipt,
+    readbacks = extra;
+  if (!native) {
+    let bundle;
+    try {
+      bundle = await read(verifiedHandoffPath(source.resource, digest));
+    } catch (error) {
+      if (error.code === "ENOENT")
+        throw new Error("STANDARD_RESOURCE_RECEIPT_REQUIRED");
+      throw error;
+    }
+    check(
+      bundle.source_digest === digest &&
+        bundle.receipt?.app_routes?.[source.app] &&
         (await matchesPrepaidEnvironment(
           input.cloudbase.env_id,
           input.cloudbase.region,
         )),
-      "COUNTER_CLIENT_SOURCE_MISMATCH",
+      "RESOURCE_RECEIPT_TARGET_CHANGED",
     );
-    const proofs = await Promise.all(source.supplement.map((f) => read(f)));
-    const resources = counterClientEvidence(input.cloudbase, receipt, proofs);
-    const evidenceBinding = hash([receipt, ...proofs]);
-    check(
-      !source.counterEvidence || source.counterEvidence === evidenceBinding,
-      "COUNTER_CLIENT_EVIDENCE_CHANGED",
-    );
-    return {
-      ...resources,
-      evidenceBinding,
-      credentialsFile: join(dir, "service-credentials.json"),
-      services: source.services,
+    data = {
+      cloudbase: input.cloudbase,
+      applications: bundle.receipt.applications,
+      resources: bundle.resources,
+      resource_scope: bundle.resource_scope,
     };
+    const original = input.applications?.find((a) => a.app_id === source.app);
+    check(
+      !original || data.applications?.some((a) => hash(a) === hash(original)),
+      "RESOURCE_RECEIPT_TARGET_CHANGED",
+    );
+    primary = bundle.receipt;
+    readbacks = [];
   }
-  check(!source.counterEvidence, "COUNTER_CLIENT_EVIDENCE_CHANGED");
-  const extra = await Promise.all(
-    (source.supplement ?? []).map((f) => read(f)),
+  check(
+    !source.readbackBinding || source.readbackBinding === hash(primary),
+    "RESOURCE_RECEIPT_TARGET_CHANGED",
   );
   const state = resourceEvidence(
-    input,
-    receipt,
+    data,
+    primary,
     source.app,
     source.services,
-    extra,
+    readbacks,
   );
   check(
     !state.missing.length,
     "RESOURCE_READBACK_REQUIRED_" + state.missing.join("_").toUpperCase(),
   );
-  return state;
+  return primary.app_routes
+    ? {
+        ...state,
+        services: source.services,
+        credentialsFile: join(dir, "service-credentials.json"),
+        evidenceBinding: digest,
+        ...(!native && { readbackBinding: hash(primary) }),
+      }
+    : state;
 }

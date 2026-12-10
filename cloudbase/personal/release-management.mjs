@@ -4,8 +4,8 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual as equal, parseArgs } from "node:util";
 import { check, readPrivate, writePrivate } from "./private-files.mjs";
-import { prepareConfirmation } from "./client-confirmation.mjs";
-import { COUNTER_VERSION_PATH, hash } from "./spec.mjs";
+import { prepareConfirmation, urlAt } from "./client-confirmation.mjs";
+import { hash } from "./spec.mjs";
 import { previewResources } from "./onboarding-evidence.mjs";
 import validation from "../functions/application-version-api/src/validation.js";
 import version from "../functions/application-version-api/src/version.js";
@@ -54,9 +54,11 @@ export async function releaseContext(source, read) {
         ...input.update.credentials,
         ...secrets.version_credentials.filter((k) => k.role !== "runtime"),
       ];
-  const resources = input.update?.base_url?.endsWith(COUNTER_VERSION_PATH)
-    ? await previewResources(source.input, read)
-    : undefined;
+  const resources =
+    input.update?.base_url &&
+    !urlAt(input.update.base_url, "/tools/version-control/v1")
+      ? await previewResources(source.input, read)
+      : undefined;
   const confirmed = prepareConfirmation(input, keys, undefined, resources);
   check(
     input.services.update &&

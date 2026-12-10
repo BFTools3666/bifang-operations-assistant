@@ -8,6 +8,7 @@ import {
   validateAccessInput,
   createServiceSecrets,
   buildSpec,
+  sourceEntries,
   sourceBundle,
   ROOT,
 } from "../cloudbase/personal/spec.mjs";
@@ -39,18 +40,16 @@ import {
   runCounter,
   validatedConfig,
   counterMaterials,
-} from "../cloudbase/personal/counter-version.mjs";
+  counterVersionBundle,
+} from "../cloudbase/applications/tauri-counter/counter-version.mjs";
 import {
   runDashboard,
   dashboardMaterials,
   dashboardCatalogSql,
   checkDashboardDependencies,
   checkDashboardStorage,
-} from "../cloudbase/personal/counter-dashboard.mjs";
-import {
   counterDashboardBundle,
-  counterVersionBundle,
-} from "../cloudbase/personal/spec.mjs";
+} from "../cloudbase/applications/tauri-counter/counter-dashboard.mjs";
 import { writePrivateBytes } from "../cloudbase/personal/private-files.mjs";
 import { PGDOC_PROBE_SQL } from "../cloudbase/personal/postgresql.mjs";
 import { captureShared, variables } from "../cloudbase/personal/shared.mjs";
@@ -1198,9 +1197,43 @@ test("packages only customer resources, isolated credentials and dashboard label
   const zip = Buffer.from(dashboard.payload.Code.ZipFile, "base64");
   assert.ok(zip.includes(Buffer.from("个人测试")));
   assert.ok(!zip.includes(Buffer.from("bifang-screen-recorder")));
+  assert.ok(zip.includes(Buffer.from("应用每日活跃与版本分布")));
+  for (const text of ["毕方小工具", "毕方运营统计", "BIFANG OPERATIONS"])
+    assert.ok(!zip.includes(Buffer.from(text)), text);
   assert.ok(
     spec.routes.every((r) => !("QPSPolicy" in r) && !("EnableSafeDomain" in r)),
   );
+});
+
+test("the generated dashboard renders generic titles while the original dashboard retains its own text", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "dashboard-render-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dir = "cloudbase/functions/operations-dashboard";
+  for (const { name, body } of await sourceEntries(
+    dir,
+    { sample: "示例" },
+    ROOT,
+  )) {
+    const target = join(root, name);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, body);
+  }
+  for (const [location, title] of [
+    [root, "应用统计"],
+    [join(ROOT, dir), "毕方运营统计"],
+  ]) {
+    const { createDashboardWebHandler } = require(join(location, "src/web.js"));
+    const handle = createDashboardWebHandler({ webPath: "/reports" });
+    for (const [suffix, pageTitle] of [
+      ["", title],
+      ["/releases", "版本管理 · " + title],
+    ]) {
+      const result = await handle({ method: "GET", path: "/reports" + suffix });
+      assert.equal(result.statusCode, 200);
+      assert.ok(result.body.includes("<title>" + pageTitle + "</title>"));
+      assert.ok(!result.body.includes("__DASHBOARD_"));
+    }
+  }
 });
 
 test("telemetry ships only its HTTP handler and provisions no scheduled deletion", async () => {
@@ -1236,7 +1269,10 @@ test("all function ZIPs exclude old tasks, unlisted modules and cache directorie
     await mkdir(target, { recursive: true });
     await cp(join(ROOT, dir), target, {
       recursive: true,
-      filter: (path) => !/(?:node_modules|[\\/]test)$/.test(path),
+      filter: (path) =>
+        !/(?:node_modules|[\\/]test|[\\/]src[\\/](?:app-labels|dashboard-brand)\.json)$/.test(
+          path,
+        ),
     });
     for (const folder of name === "operations-dashboard"
       ? ["src", "public"]

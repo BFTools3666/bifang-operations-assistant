@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import test from "node:test";
 import { prepareConfirmation } from "../cloudbase/personal/client-confirmation.mjs";
 import { artifactIdentity } from "../cloudbase/personal/personal-artifact.mjs";
 import { runFlow } from "../cloudbase/personal/onboarding.mjs";
 import { hash } from "../cloudbase/personal/spec.mjs";
+import { loadResources } from "../cloudbase/personal/onboarding-evidence.mjs";
 
 const origin = "https://flow-fixture.app.tcloudbase.com";
 const version = "1.0.0";
@@ -296,6 +297,69 @@ function fixture({ project, identity } = {}) {
     details,
   };
 }
+
+test("update-only readback accepts one verified custom route across multiple release streams", async () => {
+  const f = fixture();
+  const source = f.files.get(join(dirname(f.input), "onboarding-source.json"));
+  const receipt = f.files.get(source.receipt);
+  const input = f.files.get(f.input);
+  const keys = f.files.get(input.update.credentials_file).version_credentials;
+  const path = "/client/releases";
+  source.services = { update: true, telemetry: false };
+  input.services = source.services;
+  input.targets.reverse();
+  input.update.base_url = origin + path;
+  receipt.app_routes = {
+    [source.app]: { update: { path, function: "release-reader" } },
+  };
+  receipt.service_readback = { update: "verified" };
+  receipt.routes = [
+    {
+      Path: path,
+      UpstreamResourceType: "SCF",
+      UpstreamResourceName: "release-reader",
+      Enable: true,
+      EnableAuth: false,
+      EnablePathTransmission: true,
+    },
+  ];
+  const load = () => loadResources(source, async (file) => f.files.get(file));
+  const state = await load();
+  const preview = () => prepareConfirmation(input, keys, undefined, state);
+  assert.deepEqual(
+    preview().requests.map((r) => r.url),
+    [macos, windows].map(
+      (t) => origin + path + "/versions/" + t.update_code + "/" + version,
+    ),
+  );
+  assert.equal(state.dashboardPath, undefined);
+  input.targets.pop();
+  assert.ok(preview().fields.includes("targets"));
+  for (const mutate of [
+    (r) => {
+      r.app_routes[source.app].update.path = "//foreign.invalid";
+    },
+    (r) => {
+      r.routes[0].UpstreamResourceName = "unexpected";
+    },
+    (r) => {
+      r.routes.push(r.routes[0]);
+    },
+    (r) => {
+      r.service_readback.update = "unverified";
+    },
+    (r) => {
+      delete r.app_routes[source.app];
+    },
+  ]) {
+    const changed = structuredClone(receipt);
+    mutate(changed);
+    f.files.set(source.receipt, changed);
+    await assert.rejects(load, /RESOURCE_ROUTE_READBACK_REQUIRED/);
+  }
+  source.evidenceBinding = state.evidenceBinding;
+  await assert.rejects(load, /RESOURCE_RECEIPT_TARGET_CHANGED/);
+});
 
 test("request confirmation alone cannot authorize implementation; changed evidence invalidates later gates", async () => {
   const f = fixture();

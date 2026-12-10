@@ -27,7 +27,7 @@
 
 ## 以本仓库为依据的资源清单
 
-这是本次资源准备采用的已有实现基线，不引入公司授权中心。源码位于规范仓库；技能独立分发后如没有源码，先取得用户指定的个人分支可信副本并核对版本，不从远端默认分支或客户机器上的旧同名 Skill 猜测。
+源码位于规范仓库；技能独立分发后如没有源码，先取得用户指定的个人分支可信副本并核对版本，不从远端默认分支或客户机器上的旧同名 Skill 猜测。
 
 | 服务     | 源码目录                                       | 函数和 HTTP 路由                                                     | 数据及其他依赖                                                                                          |
 | -------- | ---------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -122,9 +122,9 @@
 | `existing_service_credentials_file`                              | 固定空字符串。已有其他服务凭据导入适配待补；非空停止。重试本工具的同一任务时，自动读取该任务目录的 `service-credentials.json`，不用客户填写该字段 |
 | `acknowledge_zero_cost_only`                                     | 固定 true；false 不授权付费，只暂停本次接入                                                                                                       |
 
-新环境 ID 和用户凭据不会自动存在；除此之外能自动取值或生成的字段不交给客户重填。应用数组仅含本次明确范围，不能照抄仓库 apps.json 中的产品。发布流为空时不能把更新函数声明为已有可用发布目标；仅盘点共享空服务可记录空映射，但实际部署须满足源码非空约束。
+新环境 ID 和用户凭据不会自动存在；除此之外能自动取值或生成的字段不交给客户重填。应用数组只填写本次确认接入的应用。发布流为空时不能把更新函数声明为已有可用发布目标；仅盘点共享空服务可记录空映射，但实际部署须满足源码非空约束。
 
-字段按缺少项的依赖裁剪：只补统计资源时，不要求客户补与本次变更无关的版本口令或发布数据，release_streams 可空；保留已有应用事实。工具每次最多 10 个目标应用、每应用最多 12 条发布流，同应用内 platform/architecture/channel 组合不重复，code 在本次映射内全局唯一；构造隔离配置前按生成器的 canonical 顺序排列，不写本仓库 apps.json。遇到现有标识不兼容时停止对应变更，不偷偷改名或缩小范围。
+字段按缺少项的依赖裁剪：只补统计资源时，不要求客户补与本次变更无关的版本口令或发布数据，release_streams 可空；保留已有应用事实。工具每次最多 10 个目标应用、每应用最多 12 条发布流，同应用内 platform/architecture/channel 组合不重复，code 在本次映射内全局唯一；生成本次配置前，按生成器规定的顺序排列发布流。遇到现有标识不兼容时停止对应变更，不偷偷改名或缩小范围。
 
 资源创建不需要安装包文件、下载链接、首发版本数据或真实统计事件；这些属于后续发布/验收。当前步骤不创建假版本或发送假日活以凑数据。
 
@@ -162,14 +162,14 @@
 - 大屏：分别生成 `CLOUDBASE_METRICS_TOKEN` 与 `DASHBOARD_ACCESS_TOKEN`，各 32 字节随机值编码为无填充 base64url，二者不同；满足现有解析器 32～256 UTF-8 字节要求。
 - 函数端只保存源码所需校验摘要；客户端只能在后续已确定协议和授权内得到必要的运行时凭据。管理凭据永不进入业务客户端。
 - 已有共享函数不因“本次新增应用”自动轮换、覆盖或删除其他应用凭据、映射及现有口令。明确扩展时按共享增量规范只追加新应用配置和独立凭据；不能取得安全合并所需状态时停止该共享资源修改。
-- 不直接运行 `tools/application-version-credentials.ps1` 的历史默认生成：它含公司应用/广告验收绑定。后续只有核验并改为本次目标的生成方式才能使用，不能重新导入公司接入流程。
+- 使用个人资源工具为本次确认的应用生成凭据，并核对应用、角色和发布流绑定。
 
 ## 手动创建：完整交付与完成检查
 
 本流程涉及客户操作云端时，在当次提示逐项展开[官方页面指引](../assets/console-guides.json)中适用的 postgres、collections、indexes、functionCreate、functionCode、functionConfig、domain、routes：给可点击入口、页面内位置、目标字段或操作和完成标志。
 
 1. 在第一门禁同一私有文件补全应用/发布流及本次需准备的资源；`validate` 本地校验，`plan` 只读检查套餐与额度、已有资源、默认域名和精确差异。已有同名不同归属/配置立即停止，不让客户覆盖。此时不写入云端。
-2. 运行 `npm run cloudbase:personal:prepare -- --file <同一实际路径>`，离线生成私有函数 ZIP、`manual-resources-<标识>.json` 和服务凭据文件。正文交付每个实际文件链接、对应函数及非敏感设置；含鉴权配置的环境变量仅在私有材料中，不能展示原值或摘要。不能把仓库原始公司登记部署包交给客户。
+2. 运行 `npm run cloudbase:personal:prepare -- --file <同一实际路径>`，离线生成私有函数 ZIP、`manual-resources-<标识>.json` 和服务凭据文件。正文交付每个实际文件链接、对应函数及非敏感设置；含鉴权配置的环境变量仅在私有材料中，不能展示原值或摘要。只交付本次生成并核对过的部署包。
 3. 客户打开 [CloudBase 控制台](https://console.cloud.tencent.com/tcb)，选择确认过的环境与地域。先查看 PostgreSQL 管理 → Document 编辑器；插件缺失按 [PostgreSQL 规则](postgresql.md) 手动启用，出现旧库清空/升级/费用提示停止。进入 Document 编辑器，按材料 `collections` 创建缺少集合，权限设 ADMINONLY，再逐项建立材料中的精确索引（名称、按顺序的 key、升降序、普通索引属性）。新应用的更新资源仅包括版本、审计集合及其索引。
 4. 进入该环境云函数，按材料 `functions[].settings` 创建缺少函数：精确 FunctionName、Event、Nodejs20.19、index.main、256MB、3 秒、TCB_QcsRole 和依赖安装。上传对应 `zip_file`，ZIP 根部已有 index.js/package.json；不要再多包目录或上传 CAM 密钥。复制该函数的完整环境变量及 Description 部署标记，等待状态 Active。材料内的 CodeSource 是 API 描述，控制台选择 ZIP 上传；不让客户填 CAM SecretId/SecretKey 到函数配置。
 5. 打开该环境 HTTP 访问服务，复用已启用的免费默认域名；按 `routes` 建立对应 SCF 目标、完整路径、Enable=true、EnablePathTransmission=true、EnableAuth=false。函数内部保留更新/大屏鉴权；不另建 API 网关、独立静态托管、域名、证书或安装包存储。免费默认域名未就绪时让客户按控制台零费用入口启用；出现费用停止。
@@ -196,7 +196,7 @@
 
 ## 可执行命令与支持边界
 
-工具位于可信个人分支仓库的 `cloudbase/personal/cli.mjs`，运行环境 Node.js >=20。按 [本地源码定位](local-source.md) 自动找到安装绑定目录并再次核验，在返回的源码根目录运行以下命令，不要求客户重复提供路径。独立 Skill 不携带整个仓库，无法定位完整源码时停在准备状态，不从默认公司分支拼接文件。
+工具位于可信个人分支仓库的 `cloudbase/personal/cli.mjs`，运行环境 Node.js >=20。按 [本地源码定位](local-source.md) 自动找到安装绑定目录并再次核验，在返回的源码根目录运行以下命令，不要求客户重复提供路径。独立 Skill 不携带整个仓库，无法定位完整源码时停在准备状态。
 
 | 阶段         | 从仓库根目录执行                                                                               | 行为与产出                                                                                                |
 | ------------ | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
@@ -210,7 +210,7 @@
 
 占位符由助手用本次实际输出替换，路径有空格加引号。不得在参数里放密钥，不让客户猜摘要。展示计划后等待/复用针对具体目标的云写入授权，拿到摘要本身不是授权。工具不是对话门禁引擎，第一门禁及授权记录由 Skill 负责。
 
-- 仅支持符合第一门禁套餐条件的现有 PostgreSQL 环境、官方 pgdoc 插件和已启用默认域名。插件缺失可在第二门禁计划内启用，第一门禁不启用；通用资源流程遇旧文档库或部分安装则停止。已绑定上海环境的小计数器单函数接入见[专用更新函数](postgresql.md#已绑定上海环境的小计数器专用更新函数)及[专用大屏](postgresql.md#小计数器专用大屏)。默认域名从管理 API 读取，不拼接、不购买、不自动创建。若 HTTP 服务尚未启用，报 DEFAULT_DOMAIN_NOT_READY，指导客户在目标环境控制台按零元边界完成后重跑；不能凭空宣称可创建或可生产使用。
+- 仅支持符合第一门禁套餐条件的现有 PostgreSQL 环境、官方 pgdoc 插件和已启用默认域名。插件缺失可在第二门禁计划内启用，第一门禁不启用；通用资源流程遇旧文档库或部分安装则停止。默认域名从管理 API 读取，不拼接、不购买、不自动创建。若 HTTP 服务尚未启用，报 DEFAULT_DOMAIN_NOT_READY，指导客户在目标环境控制台按零元边界完成后重跑；不能凭空宣称可创建或可生产使用。
 - 正常套餐默认须为 `baas_trial`。仅当目标环境 ID 和 `ap-shanghai` 同时匹配本机私有绑定时才接受已购 `baas_personal`。计划、核验和每次自动写入前都读取实际套餐，要求预付费、未到期、自动续费与超限扣费均明确关闭、无附加包、当期套餐额度仍有剩余且无额外扣费。任何字段无法证实就停止，不以缺省值放行。此检查无法预测后续流量和续期，不是永久免费承诺。
 - `created` 表示客户声明该服务已存在；工具跳过该服务创建分支，但声明本身不等于核验通过，须按“已有资源与核验边界”检查。只建了函数但缺少依赖时标 missing：工具会保留与本任务已有凭据、映射和部署标记一致的函数，补缺少依赖。其他部署器建的同名函数不自动覆盖，停止并补适配；不把三项服务状态当任意资源迁移器。
 - 集合创建时同时设置 ADMINONLY；索引仅补缺少项，保留等价已有索引，名称相同但结构不同停止。函数以确定性 ZIP 上传，依赖由平台按 package.json 安装；不上传 node_modules、仓库状态、CAM key 或其他客户文件。路由不附带收费 QPS/安全域名能力。
@@ -241,28 +241,22 @@
 
 CAM 动作按对应 `tcb:<Action>` / `scf:<Action>` 审核，RunCommands 包含索引写能力，ExecutePGSql 包含 SQL 写能力，不能称为纯只读权限；工具预检只允许 listIndexes 及固定 PG 系统目录 SELECT，apply 只允许确认计划内的 UpdateTable CreateIndexes、函数和 HTTP 路由等精确载荷。精确 action 与可导入策略见第一门禁；当前策略使用 resource:*，不能冒充单环境最小权限，RunCommands 的写能力必须说明。平台角色 TCB_QcsRole 由客户完成 CloudBase 平台授权，不由脚本创建角色/绑定策略。权限不足或角色不可用时停留当前门禁。
 
-官方来源：[创建集合](https://cloud.tencent.com/document/api/876/127968)、[查询集合](https://cloud.tencent.com/document/api/876/127966)、[查询集合权限](https://cloud.tencent.com/document/api/876/34821)、[数据库命令](https://cloud.tencent.com/document/api/876/129012)、[创建函数](https://cloud.tencent.com/document/api/876/137951)、[创建 HTTP 路由](https://cloud.tencent.com.cn/document/api/876/129800)、[读取 HTTP 路由](https://cloud.tencent.com/document/product/876/129798)。本地模拟测试验证请求和返回合同；2026-11-18 的个人免费环境接入已完成实际资源创建及最终控制面读回，具体范围和限制见下节。其他任务仍须执行本任务预检及核验，不能复用该次结果代替检查。
+官方来源：[创建集合](https://cloud.tencent.com/document/api/876/127968)、[查询集合](https://cloud.tencent.com/document/api/876/127966)、[查询集合权限](https://cloud.tencent.com/document/api/876/34821)、[数据库命令](https://cloud.tencent.com/document/api/876/129012)、[创建函数](https://cloud.tencent.com/document/api/876/137951)、[创建 HTTP 路由](https://cloud.tencent.com.cn/document/api/876/129800)、[读取 HTTP 路由](https://cloud.tencent.com/document/product/876/129798)。本地模拟测试验证请求和返回合同。其他任务仍须执行本任务预检及核验，不能复用该次结果代替检查。
 
-## 实际接入反馈与已落地修正
-
-2026-11-18，`3.0.0-personal.12` 在一个上海个人免费体验 PostgreSQL 环境中完成双发布流（Windows x64 stable、macOS arm64 stable）资源准备。当时完成了集合、索引、函数和 HTTP 路由的控制面读回。新版以当前计划列出的资源为准。环境标识、凭据、计划摘要、原始错误与回执保存在任务私有目录，不作为通用 Skill 配置。
+## 资源读回与失败处理
 
 - 默认域名盘点须区分 STATIC_STORE、HTTPSERVICE、STORAGE。仅选择默认 HTTPSERVICE；列表省略 Routes 时，通过精确域名复查确认空路由，不能将所有缺失/异常返回当作空列表。
 - pgdoc 的 listIndexes 实际返回可能是嵌套 JSON 字符串和 EJSON 数值；工具解析后按 DescribeTable 的 IndexNum 检查完整性。DescribeTable 的明确资源不存在错误可判缺少，权限或连接错误不能判缺少。
 - 失败时工具保留已建资源与私有 partial 回执，输出脱敏 API 错误码、动作和有效 RequestId。未知错误需补充经凭据脱敏的云端错误信息后再定位，不凭通用错误码猜测原因或盲目循环重试。修正后重新计划，在有效授权内续建剩余项。
 
-本次证据仅证明该环境接受上述创建请求且配置读回匹配；未进行真实 HTTP 业务、大屏登录或 EXE 验收。新任务不继承该环境的权限、免费额度、资源状态或业务可用性结论。
-
 ## 源码核对索引
 
 - `cloudbase/generate-cloudbaserc.mjs`：派生名、运行时、环境变量、路由、应用/发布流约束。
-- `cloudbase/plan-application-version-api-deployment.mjs`：版本集合索引、材料校验与共享资源协调。
 - `cloudbase/functions/application-version-api/src/auth.js`、`src/repository.js`：凭据与集合映射。
-- `cloudbase/deploy-operations-dashboard.mjs`、`functions/operations-dashboard/`：大屏口令、页面与应用映射。
+- `cloudbase/personal/spec.mjs` 生成本次应用的集合、索引、服务凭据及大屏配置。大屏运行时代码见 `cloudbase/functions/operations-dashboard/`。
 - `cloudbase/personal/shared.mjs`：已知共享函数配置基线、新应用映射/凭据增量、保留项和漂移检查。
-- `cloudbase/personal/cli.mjs`：输入/凭据检查、材料准备、计划/创建/核验命令及脱敏回执；`private-files.mjs`：私有文件与访问权限；`spec.mjs`：校验、凭据和隔离材料；`cloud.mjs`：预检、差异计划、创建和读回。
+- `cloudbase/personal/cli.mjs`：输入/凭据检查、材料准备、计划/创建/核验命令及脱敏回执；`private-files.mjs`：私有文件与访问权限；`cloud.mjs`：预检、差异计划、创建和读回。
 - `cloudbase/tencent-cloud-api.mjs`：TC3 签名传输。原客户端保留原 API 白名单，个人适配器另按精确计划授权创建动作，不放宽原部署器权限。
-- `cloudbase/ACCESS_INFO.example.json` 含旧环境事实，不能当客户输入模板。
 
 套餐与访问约束使用 [官方计费说明](https://cloud.tencent.com/document/product/876/127357) 和 [HTTP 访问服务](https://cloud.tencent.com/document/product/876/122894)；授权区分依据 [CloudBase CAM 说明](https://cloud.tencent.cn/document/product/876/47056)。这些来源及源码只证明规范依据，不证明客户的资源已创建。
 

@@ -130,9 +130,49 @@ test("personal onboarding ships only its declared skill and valid local document
     "README.md",
     "AGENTS.md",
     "bifang-onboarding.json",
-    "docs/毕方小工具公共服务分步接入指南.md",
+    "docs/个人CloudBase分步接入指南.md",
     ...skillFiles,
   ];
+  const registry = JSON.parse(
+    await readFile(path.join(root, "cloudbase/apps.json"), "utf8"),
+  );
+  const projectIds = [
+    ...registry.apps.map(({ app_id }) => app_id),
+    ...Object.values(
+      JSON.parse(
+        await readFile(
+          path.join(
+            root,
+            "cloudbase/functions/operations-dashboard/src/app-labels.json",
+          ),
+          "utf8",
+        ),
+      ),
+    ),
+    "tauri-counter",
+    "mint-notes",
+    "小计数器",
+    "薄荷便签",
+  ];
+  const genericFiles = new Set([
+    ...entries,
+    ...requiredFiles,
+    ...(await listFiles("cloudbase/personal")),
+  ]);
+  for (const file of genericFiles) {
+    const content = await readFile(path.join(root, file), "utf8");
+    assert.ok(!file.startsWith("cloudbase/applications/"), file);
+    assert.doesNotMatch(content, /(?:^|\/)applications\/[^/]+\//m, file);
+    assert.doesNotMatch(
+      content,
+      /originalSixMatch|four-routes-control-plane-verified/,
+      file,
+    );
+    assert.ok(
+      !projectIds.some((id) => content.includes(id)),
+      file + " includes a project identity",
+    );
+  }
   await execFileAsync(
     "git",
     [
@@ -148,6 +188,29 @@ test("personal onboarding ships only its declared skill and valid local document
   );
   for (const entry of entries.filter((file) => file.endsWith(".md"))) {
     const content = await readFile(path.join(root, entry), "utf8");
+    for (const [modulePath] of content.matchAll(
+      /\bcloudbase\/[\w/-]+\.mjs\b/g,
+    )) {
+      assert.ok(
+        requiredFiles.includes(modulePath),
+        entry +
+          " cites a tool outside the personal source manifest: " +
+          modulePath,
+      );
+    }
+    for (const [, command] of content.matchAll(
+      /\bnode\s+(cloudbase\/[\w/-]+\.mjs)\b/g,
+    )) {
+      assert.ok(
+        command.startsWith("cloudbase/personal/"),
+        entry + " invokes a non-personal deployment command: " + command,
+      );
+    }
+    assert.doesNotMatch(
+      content,
+      /\b(?:block_new_operations|ClientToken|client-update\.ts)\b|skill-v2\.1\.5-company-managed/,
+      entry,
+    );
     for (const match of content.matchAll(/\]\(([^\s)]+)\)/g)) {
       const link = match[1];
       if (/^[a-z]+:/i.test(link) || link.startsWith("#")) continue;
@@ -157,6 +220,13 @@ test("personal onboarding ships only its declared skill and valid local document
         decodeURIComponent(link.split("#")[0]),
       );
       assert.ok((await stat(target)).isFile(), entry + ": " + link);
+      if (target.endsWith(".md")) {
+        const relative = path.relative(root, target).split(path.sep).join("/");
+        assert.ok(
+          entries.includes(relative),
+          entry + " links outside the personal guides: " + link,
+        );
+      }
     }
   }
 });

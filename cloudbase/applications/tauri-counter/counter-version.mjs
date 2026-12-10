@@ -13,25 +13,47 @@ import {
   matchesPrepaidEnvironment,
   readPrivate,
   writePrivate,
-} from "./private-files.mjs";
+} from "../../personal/private-files.mjs";
 import {
   buildSpec,
-  COUNTER_VERSION_PATH,
-  counterVersionBundle,
+  ROOT,
+  sourceEntries,
   createServiceSecrets,
   hash,
   validateAccessInput,
   validateInput,
-} from "./spec.mjs";
+} from "../../personal/spec.mjs";
 import {
   createPersonalApi,
   inspectCollection,
   matchesIndex,
   readEnvironmentCost,
-} from "./cloud.mjs";
-import { probePostgreSQL } from "./postgresql.mjs";
-import { VERSION_RESOURCE_MARKER } from "./shared.mjs";
-import repository from "../functions/application-version-api/src/repository.js";
+} from "../../personal/cloud.mjs";
+import { probePostgreSQL } from "../../personal/postgresql.mjs";
+import { VERSION_RESOURCE_MARKER } from "../../personal/shared.mjs";
+import repository from "../../functions/application-version-api/src/repository.js";
+
+import { createSourceZip } from "../../deploy-operations-dashboard-code.mjs";
+
+export const COUNTER_VERSION_PATH = "/apps/tauri-counter/version/v1";
+export async function counterVersionBundle() {
+  const files = await sourceEntries(
+    "./cloudbase/functions/application-version-api",
+    {},
+    ROOT,
+  );
+  const handler = files.find((f) => f.name === "src/handler.js");
+  const text = handler.body.toString("utf8");
+  const old = 'const DEFAULT_BASE_PATH = "/tools/version-control/v1";';
+  check(text.split(old).length === 2, "COUNTER_HANDLER_CHANGED");
+  handler.body = Buffer.from(
+    text.replace(
+      old,
+      "const DEFAULT_BASE_PATH = " + JSON.stringify(COUNTER_VERSION_PATH) + ";",
+    ),
+  );
+  return createSourceZip(files);
+}
 
 const name = "tauri-counter-version-api";
 const appId = "tauri-counter";

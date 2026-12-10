@@ -2,7 +2,7 @@
 name: bifang-public-services-onboarding
 description: 首次为桌面应用接入个人 CloudBase 更新和日活统计，或管理已接入应用的版本。单独调用时先展示「1. 接入统计和更新」「2. 更新版本」并等待选择。明确任务可直接办理。
 metadata:
-  version: "3.0.0-personal.38"
+  version: "3.0.0-personal.41"
   source-repository: "bifang-operations-assistant"
   source-branch: "codex/personal-cloudbase"
 ---
@@ -67,13 +67,13 @@ metadata:
 
 ## 首次接入适用环境
 
-首次接入默认使用 PostgreSQL + 官方 pgdoc Document 插件，开始第一/第二门禁前读 [PostgreSQL 适配](references/postgresql.md)。数据库类型自动核验，不再要求客户填写；第一门禁只读探测，插件缺失留第二门禁按选择和具体计划启用。通用流程遇旧文档库共存或部分安装时停止。已绑定上海个人版为小计数器单独创建更新函数或大屏函数时，使用 PostgreSQL 适配中的专用函数流程。
+首次接入默认使用 PostgreSQL + 官方 pgdoc Document 插件，开始第一/第二门禁前读 [PostgreSQL 适配](references/postgresql.md)。数据库类型自动核验，不再要求客户填写；第一门禁只读探测，插件缺失留第二门禁按选择和具体计划启用。通用流程遇旧文档库共存或部分安装时停止。
 
-首次接入默认使用 CloudBase 免费体验版。第一门禁和第二步也接受本机私有绑定中唯一的上海环境已购预付费个人版。已接入应用的日常版本维护复用原环境和已核验的服务；例如薄荷便签使用原付费个人版环境。定位本地规范后，按客户意图选择流程。
+首次接入默认使用 CloudBase 免费体验版。第一门禁和第二步也接受本机私有绑定中唯一的上海环境已购预付费个人版。已接入应用的日常版本维护复用原环境和已核验的服务。定位本地规范后，按客户意图选择流程。
 
 ## 自动定位本地规范源码
 
-每次调用先按 [本地源码定位规则](references/local-source.md)，从本 Skill 实际目录运行 `scripts/local-source.mjs resolve`。安装时已自动记录本地仓库位置，正常调用不让客户填写路径；未绑定或仓库移走才进行有限查找，无法唯一确定时才询问。定位成功后完整读取返回的源码 SKILL.md，本轮规范、references、模板与工具全部来自同一已核验个人版源码，不能把客户项目目录当成规范仓库。安装副本和源码不同时采用源码并说明版本；不自动拉远端、切分支或使用公司版。
+每次调用先按 [本地源码定位规则](references/local-source.md)，从本 Skill 实际目录运行 `scripts/local-source.mjs resolve`。安装时已自动记录本地仓库位置，正常调用不让客户填写路径；未绑定或仓库移走才进行有限查找，无法唯一确定时才询问。定位成功后完整读取返回的源码 SKILL.md，本轮规范、references、模板与工具全部来自同一已核验个人版源码，不能把客户项目目录当成规范仓库。安装副本和源码不同时采用源码并说明版本；保持本次已核验的源码和分支。
 
 此定位只核验规范来源，不扫描客户项目，不增加门禁或替代任何门禁确认。安装/更新本 Skill 使用该源码根目录的 `npm run skill:install`，不触发接入问答。
 
@@ -112,7 +112,7 @@ metadata:
 - 已有资源：只跳过创建，不跳过核验；使用原材料或真实部署依据做限定只读核验，不覆盖、轮换或重建。未知、冲突或异构适配不足不能视为通过。
 - 必需资源全部有核验依据才通过；客户声明已建、文件已填、命令退出 0 或旧 skipped 输出均不算通过。交付逐项结果、私有材料/回执路径及尚未验证的真实 HTTP/大屏/EXE 项。
 
-从自动定位并再次核验的源码根目录使用 `cloudbase/personal/cli.mjs`。第一门禁 init → access；第二门禁 validate → plan 后，手动走 prepare → 客户完成 → verify，自动走已授权 apply → 逐项及最终读回。独立 Skill 包不含整个源码，缺少时按定位规则处理，不运行默认公司分支部署器。[resource-input.template.json](assets/resource-input.template.json) 只能复制到私有目录后交付，不在仓库内填密钥。
+从自动定位并再次核验的源码根目录使用 `cloudbase/personal/cli.mjs`。第一门禁 init → access；第二门禁 validate → plan 后，手动走 prepare → 客户完成 → verify，自动走已授权 apply → 逐项及最终读回。独立 Skill 包不含整个源码，缺少时按定位规则处理。[resource-input.template.json](assets/resource-input.template.json) 只能复制到私有目录后交付，不在仓库内填密钥。
 
 共享函数已服务其他应用时，按 [共享函数增量接入](references/shared-function-extension.md) 处理。计划列出新应用 ID、预期中文名、现网大屏读取名称的位置，以及受影响的旧应用。支持配置名称的大屏在同一计划中追加应用和中文名。旧版从函数包读取名称，缺项时展示具体修复计划。第二门禁核验部署配置，第六步分别核验真实接口和页面上的名称。
 
@@ -120,9 +120,9 @@ metadata:
 
 第二门禁通过后，完整读取 [参数与请求确认](references/personal-client-confirmation.md)。确认本次客户端仅更新、仅统计或都接入的范围，复用明确选择；先自动识别项目事实、第二门禁产出和适用默认值，只让客户补缺项。
 
-用 `npm run cloudbase:personal:client:init -- --resource <资源输入> --receipt <第二门禁回执> --project <客户项目绝对路径> --app <app_id> --services <update|telemetry|both>` 创建仓库外私有输入文件并给实际路径，助手将对话中收到的缺项回写后用 `preview --file` 离线读取并生成请求。更新使用已部署 application-version-api 的 GET 与两项 runtime 请求头；统计使用无客户端密钥的十字段 POST。不能套用公司外部更新服务或混入 CAM/管理凭据。模板见 [integration-input.template.json](assets/integration-input.template.json)。
+用 `npm run cloudbase:personal:client:init -- --resource <资源输入> --receipt <第二门禁回执> --project <客户项目绝对路径> --app <app_id> --services <update|telemetry|both>` 创建仓库外私有输入文件并给实际路径，助手将对话中收到的缺项回写后用 `preview --file` 离线读取并生成请求。更新使用已部署 application-version-api 的 GET 与两项 runtime 请求头；统计使用无客户端密钥的十字段 POST。客户端更新请求只使用对应发布流的 runtime 凭据。模板见 [integration-input.template.json](assets/integration-input.template.json)。
 
-上海小计数器的第三门禁使用已核验的专用更新路径，按[分步部署回执](references/personal-client-confirmation.md#上海小计数器的分步部署回执)生成确认单。
+应用标识、中文名称、发布流、专用路由和函数目标均取自本次接入的私有配置与已核验回执。项目专用部署命令及历史接入记录保存在 Skill 外。
 
 参数完整后，回复正文分别展示每个所选服务的实际 URL、方法、请求头、路径/query/body 全字段、值或动态规则、来源、默认行为与待验证事项。密钥只存私有文件，完整含密钥实例另存同目录，正文使用脱敏预览并给文件链接。然后等待客户明确确认与本次预览全文绑定的 confirmation_id；“已填写”和脚本成功不等于通过。所选两项须整体通过，等待时不编码、不发送请求；实质变化重新确认。
 
@@ -134,7 +134,7 @@ metadata:
 
 UI 适用项通过后，完整阅读目标项目及修改目录的 AGENTS.md、架构与编码约定、真实调用链和同类实现，说明复用组件、HTTP/配置/状态/错误/日志/异步机制、拟改范围及验证命令。4B 是自动核验，不新增审批；已有客户端实施授权时直接按项目架构编码和本地验收，不再问是否开始。仅文档/只读/暂不实施限制仍有效，不能用简单 UI 确认解除。
 
-可信服务职责由 Rust 实现，保持当前前端栈与模块边界；参数和凭据仍按第三门禁私有文件规则处理。个人版更新当前是 GET 与外部链接交付，不能借旧公司协议虚构 block_new_operations、目标版本、安装进度或安装成功。采用假凭据、模拟接口、固定时钟和临时状态本地验证并修复；真实服务测试、发布部署、制品打包/安装等保持对应授权边界。只维护本 Skill 时不实施客户业务代码。
+可信服务职责由 Rust 实现，保持当前前端栈与模块边界；参数和凭据仍按第三门禁私有文件规则处理。客户端按已确认的 GET 响应展示更新提示，由用户打开外部下载链接。采用假凭据、模拟接口、固定时钟和临时状态本地验证并修复；真实服务测试、发布部署、制品打包/安装等保持对应授权边界。只维护本 Skill 时不实施客户业务代码。
 
 ## 第五门禁
 

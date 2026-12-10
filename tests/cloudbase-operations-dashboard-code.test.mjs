@@ -164,6 +164,7 @@ async function withFixture(run) {
         ],
       }),
       "cloudbase/deploy-operations-dashboard-code.mjs": "// fixture uploader\n",
+      "cloudbase/source-zip.mjs": "// fixture ZIP writer\n",
       "cloudbase/tencent-cloud-api.mjs": "// fixture signer\n",
       "cloudbase/app-labels.mjs": "// fixture label validation\n",
       "cloudbase/generate-cloudbaserc.mjs": "// fixture config generator\n",

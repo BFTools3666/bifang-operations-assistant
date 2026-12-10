@@ -220,6 +220,18 @@ function createDashboardWebHandler(options = {}) {
       if (fileName.endsWith(".html") || fileName.endsWith(".js")) {
         body = body.replaceAll(BASE_PATH_PLACEHOLDER, webPath);
       }
+      if (fileName.endsWith(".html")) {
+        const brand = require("./dashboard-brand.json");
+        body = body.replace(
+          /__DASHBOARD_(TITLE|DESCRIPTION|MARK|LABEL)__/g,
+          (_, field) =>
+            brand[field]
+              .replaceAll("&", "&amp;")
+              .replaceAll("<", "&lt;")
+              .replaceAll(">", "&gt;")
+              .replaceAll('"', "&quot;"),
+        );
+      }
       const bodyLength = Buffer.byteLength(body, "utf8");
       return {
         statusCode: 200,

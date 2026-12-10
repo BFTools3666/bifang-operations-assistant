@@ -49,7 +49,7 @@ const secret = (v) =>
   v.length > 0 &&
   v.length <= 512 &&
   !/[\s\u0000-\u001f\u007f]/u.test(v);
-function urlAt(value, path) {
+export function urlAt(value, path) {
   try {
     const u = new URL(value);
     return (
@@ -110,7 +110,10 @@ export function validateConfirmation(input, resources) {
     input.targets.length > 12
   )
     return [...missing, "targets"];
-  if (resources?.updatePath) {
+  const customRoutes = Boolean(
+    resources?.updatePath || resources?.dashboardPath,
+  );
+  if (customRoutes) {
     need(
       input.app.app_id === resources.app.app_id &&
         input.app.display_name === resources.app.display_name,
@@ -121,16 +124,22 @@ export function validateConfirmation(input, resources) {
         input.services.telemetry === resources.services.telemetry,
       "services",
     );
-    const [stream] = resources.app.release_streams;
-    const target = input.targets[0];
-    need(
-      input.targets.length === 1 &&
-        target?.platform === stream.platform &&
-        target.arch === stream.architecture &&
-        target.channel === stream.channel &&
-        (!input.services.update || target.update_code === stream.code),
-      "targets",
-    );
+    const streams = resources.app.release_streams;
+    if (input.services.update || streams.length) {
+      need(
+        input.targets.length === streams.length &&
+          streams.every((stream) =>
+            input.targets.some(
+              (target) =>
+                target?.platform === stream.platform &&
+                target.arch === stream.architecture &&
+                target.channel === stream.channel &&
+                (!input.services.update || target.update_code === stream.code),
+            ),
+          ),
+        "targets",
+      );
+    }
   }
   const seen = new Set(),
     codes = new Set();
@@ -228,7 +237,7 @@ export function validateConfirmation(input, resources) {
       );
       need(
         urlAt(input.telemetry.url, "/apps/" + input.app.app_id + "/v1/track") &&
-          (!resources?.updatePath ||
+          (!customRoutes ||
             input.telemetry.url ===
               resources.origin + "/apps/" + resources.app.app_id + "/v1/track"),
         "telemetry.url",
@@ -447,7 +456,9 @@ export async function runConfirmation(argv, { print = console.log } = {}) {
       resources = await loadResources(source);
       const { origin, app } = resources;
       if (resources.evidenceBinding)
-        source.counterEvidence = resources.evidenceBinding;
+        source.evidenceBinding = resources.evidenceBinding;
+      if (resources.readbackBinding)
+        source.readbackBinding = resources.readbackBinding;
       template.services = services;
       template.app = { app_id: app.app_id, display_name: app.display_name };
       const credentialsFile = join(

@@ -87,7 +87,7 @@
 | 请求           | `GET <已确认base_url>/versions/<编码后的code>/<编码后的实际当前版本>`；请求头 x-app-key、x-app-secret 从私有文件本地读取，Accept 默认 application/json；无 query、无 body、无 CAM/管理 Token                                                 |
 | 传输           | 正常校验证书的 HTTPS；超时沿用已确认默认 5,000ms，响应读取设合理上限；不关闭 TLS 校验，不自动跟随重定向并转发凭据                                                                                                                            |
 | 状态与内容     | 必须 HTTP 200 且为合同 JSON；HTML 中间页/登录页、空体、201、404 或仅 TCP/TLS 通了都不算通过                                                                                                                                                  |
-| 七字段合同     | update、forcedUpdate、promptUpdate、stopUpdate 为 boolean；downloadUrl、promptContent、updateContent 为 string；核对字段、类型、长度、URL/文案约束及状态组合，按现有服务合同校验，不套用公司 POST/201/ClientToken 合同                       |
+| 七字段合同     | update、forcedUpdate、promptUpdate、stopUpdate 为 boolean；downloadUrl、promptContent、updateContent 为 string；核对字段、类型、长度、URL/文案约束及状态组合，按本次部署的版本服务校验                                                       |
 | 更新判定       | 用客户声明的 codeVersion、可选条件、三项发布开关与实际当前版本计算预期行为；与响应逐项对照。stopUpdate=true 时 update/forcedUpdate/promptUpdate 应为 false；update=false 时 forcedUpdate/promptUpdate 也应为 false，不能把普通提示和强更混用 |
 | 下载链接与文案 | 在本地核对返回 downloadUrl 为合法公网 HTTPS、与客户实际配置对应；核对提示和经清洗更新内容符合本次配置。签名 URL 只在私有进程比对，正文不输出其凭据参数                                                                                       |
 | 平台/架构/通道 | 核对实际目标→code→runtime app/code 绑定→预期下载地址的映射；响应没有这些字段，不能声称已从接口读回，也不能仅凭文件名判断真实安装包架构                                                                                                       |
@@ -118,7 +118,7 @@
 
 ## 依据与范围
 
-客户端请求与凭据见 [第三门禁](personal-client-confirmation.md)，UI 与本地实施见 [第四门禁](personal-client-implementation.md)。发布字段、管理/运行时权限、版本比较与七字段响应以 `cloudbase/functions/application-version-api/src/validation.js`、`auth.js`、`handler.js`、`version.js` 为依据。本门禁不采用公司授权中心或历史更新中心配置流程。
+客户端请求与凭据见 [第三门禁](personal-client-confirmation.md)，UI 与本地实施见 [第四门禁](personal-client-implementation.md)。发布字段、管理/运行时权限、版本比较与七字段响应以 `cloudbase/functions/application-version-api/src/validation.js`、`auth.js`、`handler.js`、`version.js` 为依据。
 
 ## 执行首次发布计划
 

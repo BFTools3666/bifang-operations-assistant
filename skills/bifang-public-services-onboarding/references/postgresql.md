@@ -32,18 +32,6 @@
 - `Enabled` 不是 true、读回超时、API 未开放、权限不足、共享实例内核不支持：记录脱敏错误并停止，不升级独享、不改参、不重启、不反复尝试写入。按官方对应错误说明处理后重新 plan。
 - 控制面无法确认索引参数或 ACL、函数配置不一致：不得跳过或降级通过，不覆盖原资源。
 
-## 已绑定上海环境的小计数器专用更新函数
-
-客户明确授权独立部署 `tauri-counter-version-api` 时，运行 `node cloudbase/personal/counter-version.mjs plan --file <私有输入> --evidence <版本和审计集合目录回执> --zip <已审阅的专用 ZIP>`。三个文件来自同一私有目录。首次计划将专用服务凭据保存在该目录的 `service-credentials.json`，后续复用。命令核验上海私有绑定、当期套餐、pgdoc ready、两个集合的逻辑库/物理表/ACL/索引、包内容和唯一应用映射。函数绑定 Windows x64 stable 发布流。
-
-已有具体授权时，用同样的三个文件执行 `apply --expected <plan 摘要>`。唯一云端写操作是创建上述函数。提交结果不明时用同样参数执行 `verify --expected <plan 摘要>` 读回。函数 Active、配置和所有环境变量逐项匹配才完成。本流程的回执只覆盖该函数，通用资源预检仍单独执行。
-
-## 小计数器专用大屏
-
-已绑定上海环境的统计与更新函数均已核验后，在同一私有目录准备大屏 ZIP 和脱敏审阅回执。专用包将大屏的发布请求固定到 `tauri-counter-version-api`。用原有服务凭据核对签名绑定、唯一应用与发布流、日活和版本集合的实际物理表及权限。部署包和完整配置必须匹配用户已确认的计划摘要。
-
-运行 `node cloudbase/personal/counter-dashboard.mjs plan --file <私有输入> --evidence <大屏审阅回执> --storage <日活集合物理表回执> --zip <已审阅的大屏包>`。确认后以相同参数执行 `apply --expected <审阅摘要>`，唯一创建目标为 `tauri-counter-dashboard`。出现提交结果不明时用 `verify --expected <审阅摘要>` 继续读回。回执包含 Active 状态及七个环境变量的匹配结果，网关路由另行确认。
-
 ## 三类云函数
 
 | 服务 | PostgreSQL 访问方式与保留行为                                                                                                           |

@@ -24,15 +24,13 @@ export const requiredFiles = [
   "README.md",
   "AGENTS.md",
   "package.json",
-  "docs/毕方小工具公共服务分步接入指南.md",
+  "docs/个人CloudBase分步接入指南.md",
   "cloudbase/personal/cli.mjs",
   "cloudbase/personal/client-confirmation.mjs",
   "cloudbase/personal/release-management.mjs",
   "cloudbase/personal/dashboard-upgrade.mjs",
   "cloudbase/personal/dashboard-labels.mjs",
   "cloudbase/personal/onboarding-evidence.mjs",
-  "cloudbase/personal/counter-client-evidence.mjs",
-  "cloudbase/personal/counter-deploy.mjs",
   "cloudbase/personal/onboarding.mjs",
   "cloudbase/personal/personal-artifact.mjs",
   "cloudbase/personal/deployed-source.mjs",
@@ -51,7 +49,7 @@ export const requiredFiles = [
   "cloudbase/tencent-cloud-api.mjs",
   "cloudbase/generate-cloudbaserc.mjs",
   "cloudbase/app-labels.mjs",
-  "cloudbase/deploy-operations-dashboard-code.mjs",
+  "cloudbase/source-zip.mjs",
   "cloudbase/functions/application-version-api/src/auth.js",
   "cloudbase/functions/application-version-api/src/validation.js",
   "cloudbase/functions/application-version-api/src/version.js",
@@ -160,34 +158,38 @@ export async function inspectSource(candidate) {
     check((await info(target))?.isFile(), "INCOMPLETE_SOURCE");
   }
   const files = await filesIn(skillDirectory);
+  check(!files.includes(BINDING), "LOCAL_BINDING_IN_SOURCE");
+  const shippedFiles = [
+    "SKILL.md",
+    "agents/openai.yaml",
+    "assets/console-guides.json",
+    "assets/resource-input.template.json",
+    "assets/integration-input.template.json",
+    "assets/cam-inspect-policy.json",
+    "assets/cam-create-policy.json",
+    "references/personal-cloudbase.md",
+    "references/personal-resources.md",
+    "references/personal-client-confirmation.md",
+    "references/personal-client-implementation.md",
+    "references/personal-update-preflight.md",
+    "references/personal-release-management.md",
+    "references/local-source.md",
+    "references/personal-artifact-testing.md",
+    "references/dashboard-install.md",
+    "references/postgresql.md",
+    "references/shared-function-extension.md",
+    "assets/cam-shared-update-policy.json",
+    "scripts/local-source.mjs",
+  ];
   check(
-    !files.some((file) =>
-      /(?:^|\/)(?:\.cache|__pycache__|node_modules)(?:\/|$)|\.(?:pyc|pyo|zip|skill)$|(?:^|\/)retention-cleanup\.md$/i.test(
-        file,
-      ),
-    ),
+    files.every((file) => shippedFiles.includes(file)),
     "STALE_SKILL_ARTIFACTS",
   );
+  check(files.includes("scripts/local-source.mjs"), "SOURCE_INSTALLER_MISSING");
   check(
-    [
-      "agents/openai.yaml",
-      "assets/console-guides.json",
-      "assets/resource-input.template.json",
-      "assets/integration-input.template.json",
-      "assets/cam-inspect-policy.json",
-      "assets/cam-create-policy.json",
-      "references/personal-cloudbase.md",
-      "references/personal-resources.md",
-      "references/personal-client-confirmation.md",
-      "references/personal-client-implementation.md",
-      "references/personal-update-preflight.md",
-      "references/personal-release-management.md",
-      "references/local-source.md",
-    ].every((file) => files.includes(file)),
+    shippedFiles.every((file) => files.includes(file)),
     "INCOMPLETE_SKILL",
   );
-  check(!files.includes(BINDING), "LOCAL_BINDING_IN_SOURCE");
-  check(files.includes("scripts/local-source.mjs"), "SOURCE_INSTALLER_MISSING");
   let sourceKind = "archive";
   if (await info(path.join(root, ".git"))) {
     const branch = execFileSync(
@@ -318,7 +320,7 @@ export async function resolveSource({
       const result = await inspectSource(candidate);
       valid.set(result.root, result);
     } catch {
-      /* A similarly named or company checkout is not a personal source. */
+      /* Ignore candidates that failed personal source verification. */
     }
   }
   if (valid.size === 1 && truncated.length === 0)
